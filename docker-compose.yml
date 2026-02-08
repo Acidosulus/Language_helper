@@ -1,0 +1,28 @@
+version: "3.9"
+
+services:
+  frontend:
+    container_name: lang-helper-nginx
+    build:
+      context: .
+      dockerfile: deployment/Dockerfile_nginx
+    ports:
+      - "443:443"
+    networks:
+      - lang-helper-net
+    depends_on:
+      - api
+
+  api:
+    container_name: language-helper-api
+    build:
+      context: .
+      dockerfile: deployment/Dockerfile_api
+    ports:
+      - "8000:8000"
+    networks:
+      - lang-helper-net
+
+networks:
+  lang-helper-net:
+    driver: bridge

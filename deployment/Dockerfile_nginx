@@ -4,6 +4,13 @@
 # - Exposes 443 (per your config)
 # - Optionally adjusts upstream API host via build ARG
 
+FROM node:18 AS build
+WORKDIR /app
+COPY frontend/package*.json ./
+RUN npm install
+COPY frontend .
+RUN npm run build
+
 FROM nginx:1.25-alpine
 
 # Optional: allow overriding upstream API address at build time
