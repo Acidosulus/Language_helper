@@ -25,6 +25,10 @@ import anyio
 
 from db.dto import SyllablesInTextIn
 from wooordhunt import parser
+from settings import Settings
+
+
+settings = Settings()
 
 app = FastAPI()
 
@@ -47,7 +51,12 @@ app.add_middleware(
 
 pwd_context = CryptContext(schemes=["sha256_crypt"], deprecated="auto")
 
-DATABASE_URL = "postgresql+asyncpg://postgres:123@192.168.0.60/language"
+DATABASE_URL = (
+    f"postgresql+asyncpg://{settings.DATABASE_USER}:"
+    f"{settings.DATABASE_PASSWORD}@{settings.DATABASE_HOST}:"
+    f"{settings.DATABASE_PORT}/{settings.DATABASE_NAME}"
+)
+
 engine = create_async_engine(
     DATABASE_URL,
     echo=False,
