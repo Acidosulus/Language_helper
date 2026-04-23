@@ -11,7 +11,7 @@ RUN npm install
 COPY frontend .
 RUN npm run build
 
-FROM nginx:1.25-alpine
+FROM nginx:alpine
 
 # Optional: allow overriding upstream API address at build time
 # Example: docker build --build-arg API_UPSTREAM=host.docker.internal:8000 -t lang-helper-nginx -f deployment/Dockerfile_nginx .

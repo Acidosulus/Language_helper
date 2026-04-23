@@ -110,6 +110,7 @@ async def save_syllable(
             db.add(paragraph_db)
 
     await db.flush()
+    await db.refresh(syllable_db, attribute_names=["paragraphs"])
     return syllable_db
 
 
