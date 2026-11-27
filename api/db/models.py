@@ -28,8 +28,7 @@ class User(Base):
     user_id: Mapped[int] = mapped_column(primary_key=True)
 
     # Mapped[Optional[str]] = mapped_column(Text) -> это эквивалент Column(Text, nullable=True)
-    name: Mapped[Optional[str]] = mapped_column(Text)
-
+    name: Mapped[Optional[str]] = mapped_column(Text, unique=True)
     # Mapped[str] без Optional -> это эквивалент Column(..., nullable=False)
     uuid: Mapped[str] = mapped_column(String)
 
@@ -169,8 +168,8 @@ class Tile(Base):
     tile_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    hyperlink: Mapped[str] = mapped_column(Text)
-    onclick: Mapped[str] = mapped_column(Text)
+    hyperlink: Mapped[Optional[str]] = mapped_column(Text)
+    onclick: Mapped[Optional[str]] = mapped_column(Text)
     icon: Mapped[str] = mapped_column(Text)
     color: Mapped[str] = mapped_column(Text)
 

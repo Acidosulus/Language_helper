@@ -89,25 +89,29 @@ if [[ "$RESEED" == "1" || "$TABLE_COUNT" == "0" ]]; then
     DUMP_FILE="$(ls -1t "$DEFAULT_DUMP_DIR"/*.dump 2>/dev/null | head -1 || true)"
   fi
   if [[ -z "$DUMP_FILE" || ! -f "$DUMP_FILE" ]]; then
-    echo "ERROR: no dump found in $DEFAULT_DUMP_DIR" >&2
-    echo "       Create one with deployment/backup_db.ps1, or pass --dump <path>." >&2
-    exit 1
-  fi
-  echo "==> Seeding database from: $DUMP_FILE"
-  set +e
-  if [[ "$RESEED" == "1" ]]; then
-    compose exec -T db pg_restore -U "$DB_USER" -d "$DB_NAME" \
-      --no-owner --no-privileges --clean --if-exists < "$DUMP_FILE"
+    if [[ "$RESEED" == "1" ]]; then
+      echo "ERROR: no dump found in $DEFAULT_DUMP_DIR" >&2
+      echo "       Create one with deployment/backup_db.ps1, or pass --dump <path>." >&2
+      exit 1
+    fi
+    echo "==> No dump found; the schema will be created by migrations on API start"
   else
-    compose exec -T db pg_restore -U "$DB_USER" -d "$DB_NAME" \
-      --no-owner --no-privileges < "$DUMP_FILE"
+    echo "==> Seeding database from: $DUMP_FILE"
+    set +e
+    if [[ "$RESEED" == "1" ]]; then
+      compose exec -T db pg_restore -U "$DB_USER" -d "$DB_NAME" \
+        --no-owner --no-privileges --clean --if-exists < "$DUMP_FILE"
+    else
+      compose exec -T db pg_restore -U "$DB_USER" -d "$DB_NAME" \
+        --no-owner --no-privileges < "$DUMP_FILE"
+    fi
+    rc=$?
+    set -e
+    if [[ "$rc" -ne 0 ]]; then
+      echo "WARN: pg_restore exited with $rc (warnings are common; review output above)" >&2
+    fi
+    echo "==> Seed finished"
   fi
-  rc=$?
-  set -e
-  if [[ "$rc" -ne 0 ]]; then
-    echo "WARN: pg_restore exited with $rc (warnings are common; review output above)" >&2
-  fi
-  echo "==> Seed finished"
 else
   echo "==> Database already populated ($TABLE_COUNT tables); skipping seed"
 fi

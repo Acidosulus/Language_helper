@@ -1,0 +1,260 @@
+# AGENTS.MD — заметки для будущих сессий
+
+Практические находки по этому репозиторию: как запускать, чего избегать, какие
+правила соблюдать. Дополняй по мере появления новых.
+
+---
+
+## 0. Поведение
+
+- Если есть сомнение или несколько путей решения проблемы - задавай вопросы по ходу решения.
+- Не начинай работу без явного подтверждения плана.
+
+## 1. Окружение: Windows + WSL + Docker
+
+- Хост — Windows. Инструмент командной строки фактически **PowerShell**, хотя
+  заявлен `cmd.exe`:
+  - `&&` не работает → используй `;`
+  - `head`, `tail`, `grep`, `ls -la` отсутствуют → `Select-Object -First/-Last`,
+    `Select-String`, `Get-ChildItem`
+  - `del /q a b c` не работает → `Remove-Item -Force a,b,c`
+- **Docker есть только в WSL.** На Windows `docker` не найден.
+  Все docker-команды выполнять так:
+  ```powershell
+  wsl -e bash -lc "docker ps"
+  ```
+
+### Кавычки в `wsl -e bash -lc "..."`
+
+Вложенные кавычки и `\"` ломаются (PowerShell съедает экранирование), особенно
+если внутри есть `\`, `(`, `)`, `:`.
+
+**Правило:** для любой нетривиальной команды создай `.sh`-файл и запусти его:
+```powershell
+wsl -e bash -lc "bash /mnt/i/Language_helper/.tmp/my_script.sh"
+```
+Путь проекта в WSL: `/mnt/i/Language_helper`.
+
+### Переменные окружения НЕ доходят до Windows-процессов
+
+`api/.venv/Scripts/python.exe` — это **Windows**-бинарь. WSL не передаёт ему
+`export FOO=bar` и префикс `FOO=bar python.exe ...`. Проверено: `os.environ`
+пустой.
+
+**Правило:** если нужно переопределить настройки для локального запуска,
+выставляй их **внутри Python**:
+```python
+import os
+os.environ["DATABASE_HOST"] = "172.30.95.51"
+os.environ["DATABASE_PORT"] = "5433"
+...
+```
+`api/.env` при этом всё равно читается, поэтому `os.environ` выставлять **до**
+импорта `settings`.
+
+### Windows-Python не видит `127.0.0.1:5433`
+
+БД живёт в WSL-контейнере. Из Windows-процесса `127.0.0.1` — это Windows, а не
+WSL. Нужен IP WSL:
+```powershell
+wsl -e bash -lc "hostname -I"
+```
+Обычно `172.30.95.51`, но **меняется после перезапуска WSL** — всегда проверяй.
+
+### DNS в WSL может отвалиться
+
+Симптом: `docker build` падает на `pip install` с
+`ReadTimeoutError ... pypi.org`. Проверка:
+```powershell
+wsl -e bash -lc "getent hosts pypi.org || echo 'DNS down'"
+```
+
+**Как починить:** прописать в `/etc/resolv.conf` DNS-сервер `192.168.0.1`.
+Для записи нужен `sudo`, пароль — `123`.
+
+Однострочник через `wsl -e bash -lc "..."` **не работает** — ломается на
+кавычках (`unexpected EOF while looking for matching '`). Делай через файл:
+
+```bash
+# .tmp/fix_dns.sh
+#!/usr/bin/env bash
+set -euo pipefail
+echo '123' | sudo -S sh -c 'printf "nameserver 192.168.0.1\n" > /etc/resolv.conf'
+cat /etc/resolv.conf
+getent hosts pypi.org || echo 'DNS still down'
+```
+
+```powershell
+wsl -e bash -lc "bash /mnt/i/Language_helper/.tmp/fix_dns.sh"
+```
+
+Проверено: после этого `getent hosts pypi.org` отдаёт и IPv4, и IPv6,
+`curl https://pypi.org/simple/pip/` → 200, `docker pull` работает.
+
+Важно: `/etc/resolv.conf` в WSL часто перегенерируется systemd-resolved при
+перезапуске WSL, поэтому после рестарта дистрибутива фикс может понадобиться
+снова. Если DNS лежит и починить не удаётся — пересборка образа невозможна,
+e2e на стенде не прогнать; сообщи пользователю.
+
+---
+
+## 2. Стенды и доступы
+
+| Что | Значение |
+|---|---|
+| DEV-контейнеры | `lang-helper-dev-db`, `lang-helper-dev-api`, `lang-helper-dev-nginx` |
+| DEV-сеть | `lang-helper-dev-net` |
+| DEV-БД | `localhost:5433`, user `postgres`, password `123`, db `language` |
+| DEV API | `http://localhost:8000/api/me` |
+| DEV frontend | `https://localhost:8443` |
+| Образы | `language-helper-api:latest`, `lang-helper-nginx:latest` |
+| PROD | `acidos@192.168.0.19`, `~/lang-helper`, порты 8001/8443 |
+
+Запуск/остановка DEV:
+```powershell
+wsl -e bash -lc "bash /mnt/i/Language_helper/deployment/dev_up.sh"
+wsl -e bash -lc "bash /mnt/i/Language_helper/deployment/dev_up.sh --build"
+wsl -e bash -lc "bash /mnt/i/Language_helper/deployment/dev_down.sh"
+```
+
+`api/.env` указывает на **старую** БД `192.168.0.60` — это не DEV-стенд.
+Локальный запуск API без переопределения `DATABASE_*` пойдёт туда.
+
+---
+
+## 3. Миграции (Alembic)
+
+- Источник истины — **`api/db/models.py`**, не дампы БД. Пользователь это
+  подчёркивал явно.
+- Миграции применяются автоматически при старте контейнера:
+  `api/entrypoint.sh` → `python migrate.py` → `uvicorn`.
+- `api/migrate.py` умеет три сценария: пустая БД, БД без `alembic_version`
+  (baseline-stamp), БД с `alembic_version`. Есть advisory-lock и ретраи.
+- Новая миграция:
+  ```powershell
+  wsl -e bash -lc "bash /mnt/i/Language_helper/deployment/dev_up.sh --build"
+  wsl -e bash -lc "bash /mnt/i/Language_helper/deployment/make_migration.sh 'msg'"
+  ```
+- Подробности — в `deployment/README.md`, раздел «Миграции БД (Alembic)».
+
+### `greenlet` обязателен (иначе падает и API, и миграции)
+
+`sqlalchemy.ext.asyncio` требует `greenlet`. В `SQLAlchemy>=2.0.36` он вынесен
+в extra `[asyncio]` и **не ставится автоматически**. Симптом в логах контейнера:
+
+```
+ModuleNotFoundError: No module named 'greenlet'
+  File "/app/api/migrations/env.py", line 9, in <module>
+    from sqlalchemy.ext.asyncio import create_async_engine
+```
+
+Поэтому в `api/pyproject.toml` зависимость объявлена как
+`SQLAlchemy[asyncio]>=2.0,<3`. Не меняй обратно на голый `SQLAlchemy` —
+сломается и `main.py` (async-движок), и `migrations/env.py`.
+
+Проверка внутри образа:
+```powershell
+wsl -e bash -lc "docker run --rm --entrypoint python language-helper-api:latest -c 'import greenlet; print(greenlet.__version__)'"
+```
+
+### E2E-проверка на DEV
+
+```powershell
+wsl -e bash -lc "docker compose --env-file deployment/.env.dev -f deployment/docker-compose.dev.yml up -d --force-recreate api"
+wsl -e bash -lc "docker logs lang-helper-dev-api 2>&1 | head -20"
+wsl -e bash -lc "docker exec lang-helper-dev-db psql -U postgres -d language -tAc 'select version_num from alembic_version;'"
+```
+
+Ожидаемые строки в логах:
+```
+==> Applying database migrations
+Database has 18 tables but no alembic_version; stamping base revision <rev> as the baseline.
+INFO  [alembic.runtime.migration] Running stamp_revision  -> <rev>
+INFO:     Application startup complete.
+```
+
+Важно: `docker compose up -d --force-recreate api` в скрипте может «зависнуть»
+на ожидании healthcheck, если запускать через `wsl -e bash -lc` с редиректом
+вывода. Проверяй статус отдельной командой:
+`docker ps -a --filter name=lang-helper-dev-api --format '{{.Status}}'`.
+
+### Легаси-объекты в БД
+
+В dev/prod БД есть таблицы и колонки, которых нет в моделях:
+`words`, `messages`, `hp_transitions`, `hp_tile_click_log`, `user_syllable_log`,
+`users.password_hash`.
+
+Они внесены в `LEGACY_TABLES` / `LEGACY_COLUMNS` в `api/migrations/env.py`,
+чтобы автогенерация их **не удаляла**. Удаление — отдельное осознанное решение,
+не делай его «попутно».
+
+### Как проверять миграции, не ломая dev-БД
+
+Создай временную БД в том же контейнере и гоняй alembic против неё:
+```bash
+docker exec lang-helper-dev-db psql -U postgres -d postgres -c "CREATE DATABASE language_migtest;"
+```
+Затем из Windows-Python с `os.environ` на IP WSL и `DATABASE_NAME=language_migtest`.
+Проверка «схема == модели»: `compare_metadata` из `alembic.autogenerate` должен
+дать **0 entries**. После проверки БД удалить.
+
+---
+
+## 4. Правки файлов: осторожно с `edit_file`
+
+Несколько раз `edit_file` **склеивал строки** (например
+`...TIMESTAMP)    dt: Mapped[...]`), потому что `old_string` заканчивался
+посередине логической пары строк.
+
+**Правило после каждой правки:**
+1. `read_file` вокруг изменённого места;
+2. `ruff check` / `ruff format --check` по файлу;
+3. для моделей — `python -c "from db import models; print(len(models.Base.metadata.tables))"`
+   (ожидается 13 таблиц).
+
+---
+
+## 5. Линт и тесты
+
+```powershell
+cd api; .venv\Scripts\python.exe -m ruff check migrate.py migrations\env.py db\models.py
+cd api; .venv\Scripts\python.exe -m ruff format --check migrate.py migrations\env.py db\models.py
+```
+
+В проекте есть **8 предсуществующих** ошибок ruff, не связанных с миграциями:
+`db/pages.py` (F821 `datetime`), `main.py` (E402 ×2), `wooordhunt/parser.py`
+(F841, F821 ×2, E712 ×2). Не «чини» их попутно.
+
+Shell-скрипты проверять через `bash -n`:
+```powershell
+wsl -e bash -lc "bash -n /mnt/i/Language_helper/api/entrypoint.sh"
+```
+
+---
+
+## 6. Переводы строк
+
+`.sh`-файлы должны иметь **LF**, иначе контейнер падает на `\r`.
+Добавлен `.gitattributes` с `*.sh text eol=lf`. При создании новых скриптов
+проверяй: `file script.sh` → не должно быть `CRLF`.
+
+---
+
+## 7. Git
+
+- `.tmp/` **отслеживается git** (файлы там видны как `A`), хотя исключён из
+  docker-контекста. Не сваливай туда мусор без нужды; временные скрипты
+  удаляй после работы.
+- **Никогда** не запускай `git clean` — снесёт untracked-файлы пользователя.
+- Коммиты делать только по явной просьбе.
+
+---
+
+## 8. Прочее
+
+- `api/exp.py` — экспериментальный скрипт, не часть приложения.
+- `api/users.db` — SQLite-артефакт, не используется в рантайме.
+- `credentials.md` и `deployment/certs/` — секреты, не коммитить и не
+  выводить содержимое.
+- Фронтенд отправляет пустые строки (`''`), а не `null`, для
+  `hyperlink`/`onclick` — это важно при выборе `NOT NULL` в моделях.

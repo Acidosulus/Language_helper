@@ -209,4 +209,81 @@ bash deployment/dev_down.sh --wipe         # остановить и удали�
 | Данные | боевые | копия из дампа, можно ломать свободно |
 
 Оба стека используют одни и те же образы, поэтому код в DEV и PROD идентичен.
-Изменения схемы БД пока применяются вручную (миграции — отдельная задача).
+
+## Миграции БД (Alembic)
+
+Схема БД управляется миграциями. Источник истины — модели в `api/db/models.py`,
+а не дампы: Alembic сравнивает их с реальной БД и генерирует разницу.
+
+| Файл | Роль |
+|---|---|
+| `api/alembic.ini` | конфиг Alembic (URL БД не хранится — берётся из настроек) |
+| `api/migrations/env.py` | окружение Alembic, `target_metadata = models.Base.metadata` |
+| `api/migrations/versions/` | сами миграции |
+| `api/migrate.py` | применяет миграции при старте контейнера |
+| `api/entrypoint.sh` | entrypoint образа: миграции → `uvicorn` |
+| `deployment/make_migration.sh` | генерация новой миграции по моделям |
+
+### Как это работает при старте
+
+Образ API запускается через `api/entrypoint.sh`, который сначала вызывает
+`python migrate.py`, а затем `exec`-ом стартует `uvicorn`. Логика `migrate.py`:
+
+1. Ждёт, пока БД начнёт принимать подключения (до 30 попыток по 2 с).
+2. Берёт advisory-lock в PostgreSQL, чтобы несколько контейнеров не применили
+   миграции одновременно.
+3. Если БД **пустая** — `alembic upgrade head` создаёт схему с нуля.
+4. Если в БД **есть таблицы, но нет `alembic_version`** (старая БД, засеянная
+   из дампа) — ставит `stamp` на базовую ревизию, затем `upgrade head`.
+   Так существующие данные не трогаются, а последующие миграции применяются поверх.
+5. Если `alembic_version` уже есть — просто `alembic upgrade head`.
+
+Отключить миграции при старте можно переменной `RUN_MIGRATIONS=0`
+(например, если миграции применяет отдельный job).
+
+### Создать новую миграцию
+
+1. Измените модели в `api/db/models.py`.
+2. Пересоберите образ и поднимите DEV (в образе должен быть `alembic`):
+
+```bash
+bash deployment/dev_up.sh --build
+```
+
+3. Сгенерируйте миграцию — она сравнит модели с DEV-БД:
+
+```bash
+bash deployment/make_migration.sh "add column foo"
+```
+
+4. Проверьте файл в `api/migrations/versions/` (autogenerate не всегда угадывает
+   переименования и `NOT NULL` на заполненных таблицах) и закоммитьте его.
+5. Примените: `bash deployment/dev_up.sh` — миграции выполнятся при старте API.
+
+### Полезные команды
+
+```bash
+# текущая ревизия в DEV-БД
+docker exec lang-helper-dev-db psql -U postgres -d language -c "select * from alembic_version;"
+
+# история миграций
+docker run --rm --network lang-helper-dev-net \
+  -e DATABASE_HOST=db -e DATABASE_PORT=5432 -e DATABASE_USER=postgres \
+  -e DATABASE_PASSWORD=123 -e DATABASE_NAME=language \
+  --entrypoint alembic language-helper-api:latest history
+
+# откатить одну миграцию
+docker run --rm --network lang-helper-dev-net \
+  -e DATABASE_HOST=db -e DATABASE_PORT=5432 -e DATABASE_USER=postgres \
+  -e DATABASE_PASSWORD=123 -e DATABASE_NAME=language \
+  --entrypoint alembic language-helper-api:latest downgrade -1
+```
+
+### Первый запуск на существующей БД
+
+Для БД, созданной до появления Alembic (dev/prod из дампа), ничего делать не нужно:
+`migrate.py` сам поставит baseline-ревизию при первом старте API. Проверить можно так:
+
+```bash
+docker exec lang-helper-dev-db psql -U postgres -d language -c "select * from alembic_version;"
+```
