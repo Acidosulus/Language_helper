@@ -31,3 +31,6 @@ yarn-error.log*
 # Misc
 *.swp
 *.swo
+
+# TLS certificates (private keys must never be committed)
+deployment/certs/

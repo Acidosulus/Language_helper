@@ -1,0 +1,69 @@
+# Local DEV stack for Language Helper (runs in WSL on this machine).
+#
+# Independent from PROD: its own PostgreSQL container, its own data volume and
+# its own host ports. Start everything with:  bash deployment/dev_up.sh
+#
+# Images are the same ones used for PROD (built from deployment/Dockerfile_api
+# and deployment/Dockerfile_nginx).
+
+name: lang-helper-dev
+
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: lang-helper-dev-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
+    volumes:
+      - dev-pgdata:/var/lib/postgresql/data
+    ports:
+      - "${DEV_DB_PORT}:5432"
+    networks:
+      - lang-helper-dev-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -h 127.0.0.1 -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  api:
+    image: language-helper-api:latest
+    container_name: lang-helper-dev-api
+    restart: unless-stopped
+    environment:
+      DATABASE_HOST: db
+      DATABASE_PORT: 5432
+      DATABASE_USER: ${DB_USER}
+      DATABASE_PASSWORD: ${DB_PASSWORD}
+      DATABASE_NAME: ${DB_NAME}
+    ports:
+      - "${DEV_API_PORT}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - lang-helper-dev-net
+
+  frontend:
+    image: lang-helper-nginx:latest
+    container_name: lang-helper-dev-nginx
+    restart: unless-stopped
+    ports:
+      - "${DEV_FRONTEND_PORT}:8443"
+    depends_on:
+      - api
+    networks:
+      - lang-helper-dev-net
+networks:
+  lang-helper-dev-net:
+    driver: bridge
+
+volumes:
+  dev-pgdata:
+    name: lang-helper-dev-pgdata

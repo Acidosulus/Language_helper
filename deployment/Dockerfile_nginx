@@ -1,8 +1,5 @@
-# Dockerfile for NGINX serving the provided config and frontend build
-# - Copies nginx.conf and certs
-# - Serves static from /usr/share/nginx/html
-# - Exposes 443 (per your config)
-# - Optionally adjusts upstream API host via build ARG
+# Builds the React frontend and serves it together with a TLS-terminating nginx.
+# The frontend is built inside the image, so no host-side `npm run build` is required.
 
 FROM node:18 AS build
 WORKDIR /app
@@ -13,25 +10,16 @@ RUN npm run build
 
 FROM nginx:alpine
 
-# Optional: allow overriding upstream API address at build time
-# Example: docker build --build-arg API_UPSTREAM=host.docker.internal:8000 -t lang-helper-nginx -f deployment/Dockerfile_nginx .
-ARG API_UPSTREAM=host.docker.internal:8000
+# Container-oriented nginx config (listens on 8443, proxies /api/ to the `api` service)
+COPY deployment/nginx.container.conf /etc/nginx/nginx.conf
 
-# Copy NGINX config and SSL certs/keys
-# nginx.conf uses relative cert paths, so place them under /etc/nginx/
-COPY nginx/conf/nginx.conf /etc/nginx/nginx.conf
-COPY nginx/conf/*.pem /etc/nginx/
+# TLS certificate (SAN must include the host the browser uses, e.g. 192.168.0.19)
+COPY deployment/certs/server.pem /etc/nginx/server.pem
+COPY deployment/certs/server-key.pem /etc/nginx/server-key.pem
 
-# Copy frontend build to the standard nginx html directory
-COPY frontend/build/ /usr/share/nginx/html/
+# Static frontend build produced by the build stage
+COPY --from=build /app/build /usr/share/nginx/html/
 
-# Patch Windows path in nginx.conf to the container path
-RUN sed -i 's#I:/Language_helper/frontend/build#/usr/share/nginx/html#g' /etc/nginx/nginx.conf \
-    # Optionally rewrite upstream API target to something reachable from container (Docker Desktop: host.docker.internal)
-    && sed -i "s#server 127.0.0.1:8000;#server ${API_UPSTREAM};#g" /etc/nginx/nginx.conf
+EXPOSE 8443
 
-# If you also need to serve on 80, you can EXPOSE 80 and adjust nginx.conf accordingly
-EXPOSE 443
-
-# Run nginx in foreground
 CMD ["nginx", "-g", "daemon off;"]

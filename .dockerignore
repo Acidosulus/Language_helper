@@ -36,3 +36,9 @@ frontend/.next/
 # Misc
 *.swp
 *.swo
+
+# Local deployment helpers / secrets not needed inside images
+.tmp/
+api/.env
+api/*.pem
+api/users.db

@@ -1,0 +1,212 @@
+# Развёртывание Language Helper на удалённой машине
+
+Схема: **сборка локально (WSL) → образы по SSH на удалённую машину → запуск там через docker compose**.
+На удалённой машине ничего не собирается — только `docker load` и `compose up`.
+
+Целевой хост по умолчанию: `acidos@192.168.0.19`, каталог `~/lang-helper`.
+
+## Компоненты
+
+| Файл | Роль |
+|---|---|
+| `deployment/deploy_remote.sh` | главный скрипт: сборка + доставка + запуск |
+| `deployment/migrate_db.sh` | перенос данных из исходной БД в контейнерную |
+| `deployment/docker-compose.remote.yml` | описание стека (db + api + frontend) |
+| `deployment/.env.remote` | параметры стека (пути, uid/gid, порты, креды БД) |
+| `deployment/Dockerfile_api` | образ API (FastAPI/uvicorn) |
+| `deployment/Dockerfile_nginx` | образ фронтенда: сборка React внутри + nginx + TLS |
+| `deployment/nginx.container.conf` | конфиг nginx для контейнера (слушает 8443, проксирует `/api/` на `api:8000`) |
+| `deployment/certs/` | TLS-сертификат под `192.168.0.19` (в `.gitignore`) |
+
+## Что делает `deploy_remote.sh` (6 шагов)
+
+1. **Сертификат** — если `deployment/certs/server.pem` нет, генерирует его через `mkcert`
+   (SAN: `192.168.0.19`, `localhost`, `127.0.0.1`, `::1`); если mkcert недоступен — self-signed через openssl.
+2. **Сборка API-образа** — `docker build -f deployment/Dockerfile_api`.
+3. **Сборка nginx-образа** — `docker build -f deployment/Dockerfile_nginx`
+   (внутри стадии `node:18` собирается React, затем кладётся в `nginx:alpine`).
+4. **Каталоги на удалённой машине** — `mkdir -p ~/lang-helper/pgdata ~/lang-helper/pgsock`.
+5. **Передача образов** — `docker save | gzip | ssh "gunzip | docker load"`
+   (образы не публикуются в registry, а передаются напрямую).
+6. **Передача compose-файлов и запуск** — `scp` compose + `.env`, затем `docker compose up -d`.
+
+## Как устроен стек на удалённой машине
+
+- **`db`** — `postgres:18-alpine`, запускается от uid/gid `1001` (пользователь хоста),
+  данные в bind-mount `~/lang-helper/pgdata`, сокет в `~/lang-helper/pgsock`. Есть healthcheck.
+- **`api`** — ждёт `db` (`condition: service_healthy`), подключается к БД по имени сервиса `db:5432`.
+- **`frontend`** — nginx с TLS, проксирует `/api/` на `api:8000`.
+- Все три в сети `lang-helper-net`, `restart: unless-stopped`.
+
+**Порты** (нестандартные, чтобы не конфликтовать с Caddy/obsidian на 80/443/8080):
+
+- фронтенд: **8443** → https://192.168.0.19:8443
+- API: **8001**
+
+**Персистентность БД**: кластер лежит в `~/lang-helper/pgdata` на хосте, поэтому данные
+переживают и `restart`, и полное пересоздание контейнера `db`.
+
+## Как запустить
+
+Всё выполняется **из WSL** в корне проекта.
+
+### Первичное развёртывание
+
+```bash
+bash deployment/deploy_remote.sh
+```
+
+Затем (один раз) перенести данные из исходной БД:
+
+```bash
+bash deployment/migrate_db.sh
+```
+
+Открыть: **https://192.168.0.19:8443**
+
+### Обновление после изменений в коде
+
+```bash
+bash deployment/deploy_remote.sh
+```
+
+Скрипт пересоберёт образы, зальёт их и перезапустит стек. Данные БД не затрагиваются.
+
+### Параметры (можно переопределить через переменные окружения)
+
+```bash
+SSH_HOST=acidos@192.168.0.19 \
+REMOTE_DIR=/home/acidos/lang-helper \
+bash deployment/deploy_remote.sh
+```
+
+- `deploy_remote.sh`: `SSH_KEY`, `SSH_HOST`, `REMOTE_DIR`, `API_IMAGE`, `NGINX_IMAGE`, `MKCERT_BIN`, `CERT_HOSTS`
+- `migrate_db.sh`: `SRC_HOST`, `SRC_PORT`, `SRC_USER`, `SRC_PASSWORD`, `SRC_DB`, `DST_USER`, `DST_DB`
+
+### Полезные команды на удалённой машине
+
+```bash
+ssh -i ~/.ssh/lang_helper_key acidos@192.168.0.19
+cd ~/lang-helper
+
+docker compose ps                 # статус
+docker compose logs -f api        # логи API
+docker compose restart api        # перезапуск сервиса
+docker compose down               # остановить стек (данные в pgdata сохранятся)
+docker compose up -d              # поднять снова
+```
+
+## Требования к окружению
+
+- WSL с Docker и доступом в интернет (для базовых образов и npm).
+- SSH-ключ `~/.ssh/lang_helper_key` (в WSL), работающий без пароля.
+- `mkcert.exe` на Windows (для валидного сертификата) — иначе будет self-signed.
+
+## Резервное копирование БД на Windows
+
+`deployment/backup_db.ps1` снимает дамп PostgreSQL с удалённого хоста и складывает его
+на этот компьютер. Скрипт рассчитан на запуск из Планировщика заданий Windows и
+использует Windows-ключ `C:\Users\Acidos\.ssh\key` (не WSL-ключ).
+
+Что делает:
+
+1. По SSH запускает `pg_dump` внутри контейнера `lang-helper-db` (custom-формат) и проверяет архив через `pg_restore --list`.
+2. Скачивает дамп через `scp` в локальный каталог.
+3. Сверяет размер и SHA-256 с удалёнными значениями, пишет рядом `.sha256`.
+4. Удаляет временный файл на хосте и чистит старые бэкапы.
+
+### Ручной запуск
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File deployment\backup_db.ps1
+```
+
+Параметры (значения по умолчанию):
+
+| Параметр | По умолчанию | Назначение |
+|---|---|---|
+| `-SshKey` | `C:\Users\Acidos\.ssh\key` | приватный ключ |
+| `-SshHost` | `acidos@192.168.0.19` | адрес хоста |
+| `-Container` | `lang-helper-db` | контейнер с PostgreSQL |
+| `-DbUser` | `postgres` | пользователь БД |
+| `-DbName` | `language` | имя БД |
+| `-BackupDir` | `C:\Users\Acidos\Backups\LanguageHelper` | куда складывать дампы |
+| `-RetentionDays` | `14` | удалять дампы старше N дней (`0` — не удалять) |
+| `-MinKeep` | `3` | всегда оставлять N последних дампов |
+| `-LogFile` | `<BackupDir>\backup.log` | лог |
+
+Коды возврата: `0` — успех, `1` — ошибка окружения, `2` — сбой SSH/дампа,
+`3` — не сошлась проверка, `4` — сбой скачивания.
+
+### Планировщик заданий Windows
+
+1. `Win+R` → `taskschd.msc` → «Создать задачу» (не «простую задачу»).
+2. Вкладка **Триггеры** → «Создать»: ежедневно, например в 03:00.
+3. Вкладка **Действия** → «Создать»:
+   - Программа: `powershell.exe`
+   - Аргументы: `-NoProfile -ExecutionPolicy Bypass -File "I:\Language_helper\deployment\backup_db.ps1"`
+   - Рабочая папка: `I:\Language_helper`
+4. Вкладка **Параметры**: при необходимости включить «Выполнить задачу при пропущенном запуске».
+5. Проверка: правый клик по задаче → «Выполнить», затем смотреть `<BackupDir>\backup.log`.
+
+### Восстановление
+
+```powershell
+# 1. Залить дамп на хост
+scp -i C:\Users\Acidos\.ssh\key "C:\Users\Acidos\Backups\LanguageHelper\language_YYYYMMDD_HHMMSS.dump" acidos@192.168.0.19:/tmp/restore.dump
+
+# 2. Восстановить в контейнер
+ssh -i C:\Users\Acidos\.ssh\key acidos@192.168.0.19 "docker exec -i lang-helper-db pg_restore -U postgres -d language --clean --if-exists --no-owner < /tmp/restore.dump"
+```
+
+## Локальный DEV-стенд (WSL)
+
+Полностью независимый от PROD стек на этой машине: свой контейнер PostgreSQL,
+свой volume и свои порты. Запускается одной командой из WSL.
+
+| Файл | Роль |
+|---|---|
+| `deployment/dev_up.sh` | поднять DEV (сборка образов при необходимости, засев БД из дампа) |
+| `deployment/dev_down.sh` | остановить DEV (`--wipe` — удалить и данные) |
+| `deployment/docker-compose.dev.yml` | описание DEV-стека (db + api + frontend) |
+| `deployment/.env.dev` | параметры DEV (порты, креды БД) |
+
+### Запуск
+
+```bash
+bash deployment/dev_up.sh
+```
+
+Скрипт:
+1. Собирает образы `language-helper-api:latest` и `lang-helper-nginx:latest`, если их нет (или при `--build`).
+2. Поднимает контейнер `lang-helper-dev-db` (volume `lang-helper-dev-pgdata`).
+3. Если БД пустая — заливает последний дамп из `C:\Users\Acidos\Backups\LanguageHelper`.
+4. Запускает `api` и `frontend`.
+
+Адреса:
+
+- Frontend: **https://localhost:8443**
+- API: **http://localhost:8000/api/me**
+- БД: **localhost:5433** (user `postgres`, db `language`)
+
+### Опции
+
+```bash
+bash deployment/dev_up.sh --build          # пересобрать образы
+bash deployment/dev_up.sh --reseed         # перезалить дамп (с --clean)
+bash deployment/dev_up.sh --dump /path/to.dump   # засеять из конкретного дампа
+bash deployment/dev_down.sh                # остановить (данные сохраняются)
+bash deployment/dev_down.sh --wipe         # остановить и удалить данные DEV
+```
+
+### Отличия от PROD
+
+| | PROD (192.168.0.19) | DEV (локально, WSL) |
+|---|---|---|
+| БД | bind-mount `~/lang-helper/pgdata` | docker volume `lang-helper-dev-pgdata` |
+| Порты | 8001 / 8443 | 8000 / 8443 / 5433 |
+| Запуск | `deploy_remote.sh` (сборка → SSH → compose) | `dev_up.sh` (локально) |
+| Данные | боевые | копия из дампа, можно ломать свободно |
+
+Оба стека используют одни и те же образы, поэтому код в DEV и PROD идентичен.
+Изменения схемы БД пока применяются вручную (миграции — отдельная задача).

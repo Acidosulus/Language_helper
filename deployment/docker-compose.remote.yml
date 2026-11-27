@@ -1,0 +1,68 @@
+# Remote deployment stack for Language Helper.
+#
+# Images are built locally (WSL) and shipped to the host via `docker load`
+# (see deployment/deploy_remote.sh). Non-standard host ports are used so the
+# stack does not clash with other services already running on the host.
+#
+# PostgreSQL data lives in a bind mount inside the user's home directory, so the
+# database survives container restarts and re-creations.
+
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: lang-helper-db
+    restart: unless-stopped
+    # Run as the host user so files in the bind mount stay owned by that user.
+    user: "${PUID}:${PGID}"
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
+    volumes:
+      # Persistent cluster data (host home directory).
+      - ${PGDATA_DIR}:/var/lib/postgresql/data
+      # Writable socket directory (container runs as a non-root user).
+      - ${PGSOCK_DIR}:/run/postgresql
+    networks:
+      - lang-helper-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -h 127.0.0.1 -d ${DB_NAME}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  api:
+    image: language-helper-api:latest
+    container_name: language-helper-api
+    restart: unless-stopped
+    environment:
+      DATABASE_HOST: db
+      DATABASE_PORT: 5432
+      DATABASE_USER: ${DB_USER}
+      DATABASE_PASSWORD: ${DB_PASSWORD}
+      DATABASE_NAME: ${DB_NAME}
+    ports:
+      - "${API_PORT}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - lang-helper-net
+
+  frontend:
+    image: lang-helper-nginx:latest
+    container_name: lang-helper-nginx
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT}:8443"
+    depends_on:
+      - api
+    networks:
+      - lang-helper-net
+
+networks:
+  lang-helper-net:
+    driver: bridge
