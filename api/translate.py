@@ -47,6 +47,22 @@ class TranslationResult:
     model: str
 
 
+@dataclass
+class ExplanationResult:
+    text: str
+    provider: str
+    model: str
+
+
+_EXPLAIN_SYSTEM_PROMPT = (
+    "You are an experienced English teacher and literary translator. "
+    "You explain English sentences to a Russian-speaking learner. "
+    "Reply in Russian, concisely (up to about 1200 characters), "
+    "as plain text with short headings and bullet lines. "
+    "Do not use Markdown, tables or code fences."
+)
+
+
 def _output_token_budget(chars: int) -> int:
     """Лимит на ответ.
 
@@ -80,24 +96,31 @@ def _extract_translations(payload: str, expected: int) -> list[str] | None:
 
 
 async def _chat(
-    client: httpx.AsyncClient, messages: list[dict], max_tokens: int
+    client: httpx.AsyncClient,
+    messages: list[dict],
+    max_tokens: int,
+    *,
+    json_mode: bool = True,
 ) -> str:
+    payload = {
+        "model": settings.DEEPSEEK_MODEL,
+        "messages": messages,
+        "temperature": 0.2,
+        "max_tokens": max_tokens,
+        # Меньше рассуждений — дешевле и быстрее; качество перевода
+        # от уровня усилия почти не страдает.
+        "reasoning_effort": "low",
+    }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+
     response = await client.post(
         f"{settings.DEEPSEEK_BASE_URL.rstrip('/')}/chat/completions",
         headers={
             "Authorization": f"Bearer {settings.DEEPSEEK_API_KEY}",
             "Content-Type": "application/json",
         },
-        json={
-            "model": settings.DEEPSEEK_MODEL,
-            "messages": messages,
-            "temperature": 0.2,
-            "max_tokens": max_tokens,
-            # Меньше рассуждений — дешевле и быстрее; качество перевода
-            # от уровня усилия почти не страдает.
-            "reasoning_effort": "low",
-            "response_format": {"type": "json_object"},
-        },
+        json=payload,
     )
     if response.status_code >= 400:
         raise TranslationError(
@@ -209,3 +232,46 @@ async def translate_sentences(
             *(translate_one(sentence) for sentence in cleaned)
         )
         return TranslationResult(list(results), "deepseek", model)
+
+
+async def explain_sentence(
+    sentence: str, book_name: str
+) -> ExplanationResult:
+    """LLM-разбор предложения: идиомы, отсылки, структура.
+
+    :raises TranslationError: если разбор невозможен.
+    """
+    text = (sentence or "").strip()
+    if not text:
+        raise TranslationError("Sentence is empty")
+    if not settings.DEEPSEEK_API_KEY:
+        raise TranslationError("DEEPSEEK_API_KEY is not set")
+
+    messages = [
+        {"role": "system", "content": _EXPLAIN_SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": (
+                f'Book: "{book_name}"\n'
+                f'Sentence: "{text}"\n\n'
+                "Explain this sentence for a Russian-speaking learner. "
+                "Cover all of the following:\n"
+                "1) idioms, set expressions and phrasal verbs, if any;\n"
+                "2) cultural, literary and language references;\n"
+                "3) grammatical structure: clauses, tense/aspect/voice, "
+                "what refers to what;\n"
+                "4) nonstandard, archaic or unusual constructions.\n"
+                "If a point is absent, say briefly that it is absent."
+            ),
+        },
+    ]
+
+    async with httpx.AsyncClient(
+        timeout=settings.TRANSLATION_TIMEOUT_SECONDS
+    ) as client:
+        raw = await _chat(client, messages, 8000, json_mode=False)
+
+    explanation = (raw or "").strip()
+    if not explanation:
+        raise TranslationError("Model returned no explanation")
+    return ExplanationResult(explanation, "deepseek", settings.DEEPSEEK_MODEL)

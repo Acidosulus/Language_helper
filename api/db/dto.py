@@ -244,6 +244,15 @@ class TelegramSentenceAudioIn(BaseModel):
     lang: str = "en"
 
 
+class TelegramSentenceExplainIn(BaseModel):
+    telegram_user_id: int
+    sentence_id: int
+
+
+class TelegramExplanationOut(BaseModel):
+    explanation: str
+
+
 class TelegramPositionIn(BaseModel):
     telegram_user_id: int
     book_id: int

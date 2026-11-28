@@ -84,6 +84,52 @@ async def save_translations(
     return saved
 
 
+async def get_cached_explanation(
+    db: AsyncSession, sentence_id: int, lang: str, source_hash: str
+) -> Optional[str]:
+    result = await db.execute(
+        select(models.SentenceExplanation).where(
+            models.SentenceExplanation.sentence_id == sentence_id,
+            models.SentenceExplanation.lang == lang,
+        )
+    )
+    row = result.scalar_one_or_none()
+    if row is None or row.source_hash != source_hash:
+        return None
+    return row.text
+
+
+async def save_explanation(
+    db: AsyncSession,
+    sentence_id: int,
+    *,
+    lang: str,
+    source_hash: str,
+    text: str,
+    provider: Optional[str],
+    model: Optional[str],
+) -> None:
+    stmt = insert(models.SentenceExplanation).values(
+        sentence_id=sentence_id,
+        lang=lang,
+        source_hash=source_hash,
+        text=text,
+        provider=provider,
+        model=model,
+    )
+    await db.execute(
+        stmt.on_conflict_do_update(
+            index_elements=["sentence_id", "lang"],
+            set_={
+                "source_hash": stmt.excluded.source_hash,
+                "text": stmt.excluded.text,
+                "provider": stmt.excluded.provider,
+                "model": stmt.excluded.model,
+            },
+        )
+    )
+
+
 async def get_cached_audio(
     db: AsyncSession, sentence_id: int, lang: str, source_hash: str
 ) -> Optional[models.SentenceAudio]:

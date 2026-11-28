@@ -31,17 +31,39 @@ def _highlight(text: str, words: Iterable[str]) -> str:
     return regex.sub(lambda m: f"<b>{m.group(0)}</b>", text)
 
 
+def _format_int(value: int) -> str:
+    """12345 -> '12 345' (неразрывные пробелы не нужны, обычный норм)."""
+    return f"{value:,}".replace(",", " ")
+
+
 def build_header(
     book_name: str,
     paragraph: int,
     min_paragraph: Optional[int] = None,
     max_paragraph: Optional[int] = None,
 ) -> str:
-    """Заголовок абзаца — отдельное сообщение перед предложениями."""
-    header = f"<b>{_escape(book_name)}</b>\nАбзац {paragraph}"
-    if min_paragraph is not None and max_paragraph is not None:
-        header += f" из {min_paragraph}–{max_paragraph}"
-    return header
+    """Заголовок абзаца — отдельное сообщение перед предложениями.
+
+    Показывает позицию внутри книги: ``Абзац 4 778 из 8 547 · 56%``.
+    """
+    lines = [f"<b>{_escape(book_name)}</b>"]
+    if (
+        min_paragraph is not None
+        and max_paragraph is not None
+        and max_paragraph >= min_paragraph
+    ):
+        total = max_paragraph - min_paragraph + 1
+        index = paragraph - min_paragraph + 1
+        if 1 <= index <= total:
+            percent = max(1, round(index * 100 / total))
+            lines.append(
+                f"Абзац {_format_int(index)} из {_format_int(total)} "
+                f"· {percent}%"
+            )
+            return "\n".join(lines)
+
+    lines.append(f"Абзац {_format_int(paragraph)}")
+    return "\n".join(lines)
 
 
 def _words_block(study_words: list[dict[str, Any]]) -> str:

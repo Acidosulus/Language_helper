@@ -31,7 +31,11 @@ import re
 from db.dto import SyllablesInTextIn
 from wooordhunt import parser
 from settings import Settings
-from translate import TranslationError, translate_sentences
+from translate import (
+    TranslationError,
+    explain_sentence,
+    translate_sentences,
+)
 
 
 settings = Settings()
@@ -1335,6 +1339,61 @@ async def telegram_sentence_audio(
         media_type="audio/mpeg",
         headers={"X-TTS-Cache": "miss"},
     )
+
+
+@app.post(
+    "/api/telegram/sentence/explain",
+    response_model=dto.TelegramExplanationOut,
+)
+async def telegram_sentence_explain(
+    request: Request,
+    payload: dto.TelegramSentenceExplainIn,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """LLM-разбор предложения: идиомы, отсылки, структура, конструкции."""
+    _require_bot_token(request)
+    user_name = await telegram.get_user_name_by_telegram_id(
+        db, payload.telegram_user_id
+    )
+    if not user_name:
+        raise HTTPException(status_code=403, detail="Telegram not linked")
+
+    sentence = await books.get_sentence(db, payload.sentence_id, user_name)
+    if sentence is None:
+        raise HTTPException(status_code=404, detail="Sentence not found")
+
+    book = await books.get_book(db, sentence.id_book, user_name)
+    if book is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+
+    lang = settings.TRANSLATION_TARGET_LANG
+    source_hash = sentence_cache.text_hash(
+        sentence.sentence + "\n" + book.book_name
+    )
+    cached = await sentence_cache.get_cached_explanation(
+        db, sentence.id_sentence, lang, source_hash
+    )
+    if cached:
+        return dto.TelegramExplanationOut(explanation=cached)
+
+    try:
+        result = await explain_sentence(sentence.sentence, book.book_name)
+    except TranslationError as exc:
+        log.warning("explanation failed: %s", exc)
+        raise HTTPException(
+            status_code=503, detail=f"Explanation unavailable: {exc}"
+        ) from exc
+
+    await sentence_cache.save_explanation(
+        db,
+        sentence.id_sentence,
+        lang=lang,
+        source_hash=source_hash,
+        text=result.text,
+        provider=result.provider,
+        model=result.model,
+    )
+    return dto.TelegramExplanationOut(explanation=result.text)
 
 
 @app.post("/api/telegram/book/position")

@@ -40,13 +40,16 @@ def reading_keyboard(
 
 
 def sentence_keyboard(sentence_id: int) -> InlineKeyboardMarkup:
-    """Кнопка озвучки конкретного предложения."""
+    """Кнопки одного предложения: озвучка и LLM-разбор."""
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
                     text="🔊 Озвучить", callback_data=f"t:{sentence_id}"
-                )
+                ),
+                InlineKeyboardButton(
+                    text="💡 Объяснить", callback_data=f"e:{sentence_id}"
+                ),
             ]
         ]
     )

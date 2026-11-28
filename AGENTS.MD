@@ -322,9 +322,13 @@ wsl -e bash -lc "bash -n /mnt/i/Language_helper/api/entrypoint.sh"
   Переводится абзац целиком, кэшируется по предложениям; при расхождении
   количества — fallback на перевод по одному. `reasoning_effort=low`,
   увеличенный `max_tokens` (reasoning-модель тратит токены на рассуждение).
-- Кэши в БД (миграция `c4d9e7a1f2b3`): `sentence_translations` (текст перевода,
-  `source_hash`), `sentence_audio` (mp3, `source_hash`). Ключ кэша —
-  `sentence_id + lang`. Чистка кэша пока не сделана — это отдельная задача.
+- Кэши в БД (миграции `c4d9e7a1f2b3`, `d5e8f2b3c4a6`):
+  `sentence_translations` (текст перевода, `source_hash`), `sentence_audio`
+  (mp3), `sentence_explanations` (LLM-разбор). Ключ кэша —
+  `sentence_id + lang`. Чистка кэшей пока не сделана — отдельная задача.
+- Кнопка «💡 Объяснить» (`api/translate.py:explain_sentence`) даёт LLM
+  контекст книги и разбирает идиомы, отсылки, грамматику и нестандартные
+  конструкции; результат кэшируется в `sentence_explanations`.
 - Ключ `DEEPSEEK_API_KEY` только в `.env.dev` / `.env.remote` и переменных
   окружения. В код и в git его не класть. Если ключ где-то засветился —
   перевыпустить.

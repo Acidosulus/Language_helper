@@ -82,6 +82,9 @@ async def get_user_books_with_stats(
         .group_by(
             models.Book.id_book, paragraphs_last_24h.c.paragraphs_read_24h
         )
+        .order_by(
+            desc(models.Book.dt).nullslast(), models.Book.id_book
+        )
     )
 
     results = (await db.execute(stmt)).all()

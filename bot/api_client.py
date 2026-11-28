@@ -135,6 +135,20 @@ class ApiClient:
             raise ApiError(response.status_code, response.text)
         return response.content
 
+    async def explain_sentence(
+        self, telegram_user_id: int, sentence_id: int
+    ) -> str:
+        """LLM-разбор предложения (кэш на стороне API)."""
+        data = await self._request(
+            "POST",
+            "/api/telegram/sentence/explain",
+            json={
+                "telegram_user_id": telegram_user_id,
+                "sentence_id": sentence_id,
+            },
+        )
+        return (data or {}).get("explanation") or ""
+
     async def tts(self, text: str, lang: str = "en") -> bytes:
         async with httpx.AsyncClient(timeout=60.0) as client:
             response = await client.post(

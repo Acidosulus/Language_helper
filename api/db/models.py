@@ -289,6 +289,31 @@ class SentenceTranslation(Base):
         )
 
 
+class SentenceExplanation(Base):
+    """Кэш LLM-разбора предложения (идиомы, структура, отсылки)."""
+
+    __tablename__ = "sentence_explanations"
+
+    sentence_id: Mapped[int] = mapped_column(
+        ForeignKey("sentences.id_sentence", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    lang: Mapped[str] = mapped_column(String(16), primary_key=True)
+    source_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    provider: Mapped[Optional[str]] = mapped_column(Text)
+    model: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, server_default=func.now()
+    )
+
+    def __repr__(self):
+        return (
+            f"<SentenceExplanation(sentence_id={self.sentence_id}, "
+            f"lang={self.lang!r})>"
+        )
+
+
 class SentenceAudio(Base):
     """Кэш озвучки предложения (mp3), чтобы не звать gTTS на каждый тап."""
 

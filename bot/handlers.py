@@ -10,6 +10,7 @@
 """
 
 import asyncio
+import html
 import logging
 import re
 from dataclasses import dataclass, field
@@ -359,6 +360,40 @@ async def handle_tts(callback: CallbackQuery, api: ApiClient) -> None:
         "",
         audio=BufferedInputFile(audio_bytes, filename="paragraph.mp3"),
     )
+
+
+@router.callback_query(F.data.startswith("e:"))
+async def handle_explain(callback: CallbackQuery, api: ApiClient) -> None:
+    """LLM-разбор выбранного предложения."""
+    await callback.answer("Анализирую предложение…")
+    if callback.message is None:
+        return
+    try:
+        sentence_id = int(callback.data.split(":", 1)[1])
+    except (IndexError, ValueError):
+        return
+
+    try:
+        explanation = await api.explain_sentence(
+            callback.from_user.id, sentence_id
+        )
+    except ApiError as exc:
+        log.warning("explain failed: %s", exc)
+        await callback.message.answer("Не удалось получить разбор предложения.")
+        return
+
+    text = html.escape((explanation or "").strip())
+    if not text:
+        await callback.message.answer("Разбор пустой, попробуйте позже.")
+        return
+    if len(text) > 3600:
+        text = text[:3599].rstrip() + "…"
+    body = f"<b>Разбор предложения</b>\n<blockquote expandable>{text}</blockquote>"
+    try:
+        await callback.message.reply(body)
+    except Exception as exc:  # noqa: BLE001 - исходное сообщение могли удалить
+        log.debug("reply failed: %s", exc)
+        await callback.message.answer(body)
 
 
 async def _show_paragraph(
