@@ -10,6 +10,7 @@
 """
 
 import asyncio
+import gzip
 import logging
 import re
 from dataclasses import dataclass, field
@@ -33,8 +34,11 @@ from aiogram.types import (
 from api_client import ApiClient, ApiError
 from formatting import (
     build_explanation_html,
+    build_explanation_plain,
     build_header,
     build_sentence_html,
+    build_sentence_plain,
+    build_sentence_widget,
 )
 from keyboards import (
     back_to_books_keyboard,
@@ -80,15 +84,48 @@ class ParagraphState:
     translations: dict[int, str] = field(default_factory=dict)
     structures: dict[int, dict[str, Any]] = field(default_factory=dict)
     rendered: dict[int, str] = field(default_factory=dict)
+    # Предложения, отправленные простым текстом (rich-сообщение отклонено).
+    plain: set[int] = field(default_factory=set)
     display: str = "off"
+    chunks: bool = False
     model: Optional[str] = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+@dataclass
+class SentMessage:
+    """Результат отправки rich-сообщения с учётом запасного пути."""
+
+    message: Optional[Message] = None
+    plain: bool = False
 
 
 _paragraphs: dict[int, ParagraphState] = {}
 _state_tokens: dict[int, int] = {}
 _translation_tasks: dict[int, asyncio.Task] = {}
 _structure_tasks: dict[int, asyncio.Task] = {}
+# Telegram отключил виджеты (INPUT_MEDIA_WIDGET_NOT_ALLOWED) для обычных ботов
+# в production — см. tdlib/telegram-bot-api#947. По умолчанию виджеты выключены;
+# включить снова можно переменной TELEGRAM_WIDGETS=1, когда Telegram вернёт фичу.
+_widgets_allowed = False
+
+
+def set_widgets_enabled(enabled: bool) -> None:
+    """Включает или выключает попытки отправлять HTML-виджеты."""
+    global _widgets_allowed
+    _widgets_allowed = bool(enabled)
+
+
+def _effective_display(display: Optional[str]) -> str:
+    """Без доступных виджетов режим ``colors`` показываем эмодзи-метками."""
+    mode = display or "off"
+    if mode == "colors" and not _widgets_allowed:
+        return "emoji"
+    return mode
+
+
+def _gzip_size(text: str) -> int:
+    return len(gzip.compress(text.encode("utf-8"), 9))
 
 
 def _not_linked_text() -> str:
@@ -143,7 +180,9 @@ async def _send(
     return None
 
 
-async def _delete_messages(bot: Any, chat_id: int, message_ids: list[int]) -> None:
+async def _delete_messages(
+    bot: Any, chat_id: int, message_ids: list[int]
+) -> None:
     if not message_ids:
         return
     for start in range(0, len(message_ids), 100):
@@ -292,7 +331,11 @@ async def handle_open_book(callback: CallbackQuery, api: ApiClient) -> None:
         return
     _, book_id, paragraph = callback.data.split(":")
     await _show_paragraph(
-        callback.message, api, callback.from_user.id, int(book_id), int(paragraph)
+        callback.message,
+        api,
+        callback.from_user.id,
+        int(book_id),
+        int(paragraph),
     )
 
 
@@ -303,7 +346,11 @@ async def handle_navigate(callback: CallbackQuery, api: ApiClient) -> None:
         return
     _, book_id, paragraph = callback.data.split(":")
     await _show_paragraph(
-        callback.message, api, callback.from_user.id, int(book_id), int(paragraph)
+        callback.message,
+        api,
+        callback.from_user.id,
+        int(book_id),
+        int(paragraph),
     )
 
 
@@ -377,31 +424,95 @@ async def handle_tts(callback: CallbackQuery, api: ApiClient) -> None:
     )
 
 
-@router.callback_query(F.data.startswith("e:"))
 async def _send_rich(
     message: Message,
     html_text: str,
     *,
+    plain_text: Optional[str] = None,
     reply_markup: Any = None,
     reply_parameters: Optional[ReplyParameters] = None,
-) -> Optional[Message]:
+) -> SentMessage:
+    """Отправляет rich-сообщение; при отказе — простой текст.
+
+    ``plain_text`` обязателен для чтения: если Telegram отклонил rich-разметку,
+    пользователь всё равно должен получить предложение. Без него возвращается
+    пустой результат (и это логируется).
+    """
     rich = InputRichMessage(html=html_text)
     for _ in range(3):
         try:
-            return await message.bot.send_rich_message(
+            sent = await message.bot.send_rich_message(
                 chat_id=message.chat.id,
                 rich_message=rich,
                 reply_markup=reply_markup,
                 reply_parameters=reply_parameters,
             )
+            return SentMessage(sent)
         except TelegramRetryAfter as exc:
             log.warning("Telegram flood limit, retry in %s s", exc.retry_after)
             await asyncio.sleep(exc.retry_after)
         except TelegramForbiddenError:
-            return None
+            return SentMessage()
         except TelegramBadRequest as exc:
-            log.warning("send_rich failed: %s", exc)
-            return None
+            log.warning(
+                "send_rich failed: %s | html_len=%s gzip_len=%s fallback=%s",
+                exc,
+                len(html_text),
+                _gzip_size(html_text),
+                plain_text is not None,
+            )
+            if plain_text is None:
+                return SentMessage()
+            fallback = await _send(
+                message, plain_text, reply_markup=reply_markup
+            )
+            return SentMessage(fallback, plain=fallback is not None)
+    return SentMessage()
+
+
+async def _send_widget(
+    message: Message,
+    html_text: str,
+    *,
+    reply_markup: Any = None,
+) -> Optional[Message]:
+    """Отправляет HTML-виджет (настоящие цвета).
+
+    Telegram ограничивает сжатый HTML 4096 байтами; если не влезает,
+    возвращаем None — вызывающий код откатится на rich-сообщение.
+    """
+    compressed = gzip.compress(html_text.encode("utf-8"), 9)
+    if len(compressed) > 4096:
+        log.warning("widget is too large after gzip: %s bytes", len(compressed))
+        return None
+    try:
+        return await message.bot.send_widget(
+            chat_id=message.chat.id,
+            html=html_text,
+            reply_markup=reply_markup,
+        )
+    except TelegramRetryAfter as exc:
+        await asyncio.sleep(exc.retry_after)
+    except TelegramForbiddenError:
+        return None
+    except TelegramBadRequest as exc:
+        message_text = str(exc)
+        if "INPUT_MEDIA_WIDGET_NOT_ALLOWED" in message_text:
+            global _widgets_allowed
+            if _widgets_allowed:
+                _widgets_allowed = False
+                log.warning(
+                    "Telegram does not allow widgets for this bot; "
+                    "falling back to emoji markers"
+                )
+        else:
+            log.warning(
+                "send_widget failed: %s | html_len=%s gzip_len=%s",
+                exc,
+                len(html_text),
+                len(compressed),
+            )
+        return None
     return None
 
 
@@ -422,11 +533,22 @@ async def _edit_rich(
     except TelegramRetryAfter as exc:
         await asyncio.sleep(exc.retry_after)
     except TelegramBadRequest as exc:
-        log.debug("edit_rich failed: %s", exc)
+        if "message is not modified" in str(exc):
+            log.debug("edit_rich: nothing to change (%s)", message_id)
+            return
+        # Раньше здесь был debug — в production причину 400 было не видно.
+        log.warning(
+            "edit_rich failed: %s | message_id=%s html_len=%s gzip_len=%s",
+            exc,
+            message_id,
+            len(html_text),
+            _gzip_size(html_text),
+        )
     except Exception as exc:  # noqa: BLE001 - сообщение могли удалить
-        log.debug("edit_rich crashed: %s", exc)
+        log.warning("edit_rich crashed: %s | message_id=%s", exc, message_id)
 
 
+@router.callback_query(F.data.startswith("e:"))
 async def handle_explain(callback: CallbackQuery, api: ApiClient) -> None:
     """LLM-объяснение выбранного предложения (rich-сообщение)."""
     await callback.answer("Анализирую предложение…")
@@ -451,16 +573,19 @@ async def handle_explain(callback: CallbackQuery, api: ApiClient) -> None:
         return
 
     body = build_explanation_html(explanation)
-    sent = await _send_rich(
+    plain_body = build_explanation_plain(explanation)
+    result = await _send_rich(
         callback.message,
         body,
+        plain_text=plain_body,
         reply_parameters=ReplyParameters(
             message_id=callback.message.message_id,
             allow_sending_without_reply=True,
         ),
     )
-    if sent is None:
-        await _send_rich(callback.message, body)
+    if result.message is None and not result.plain:
+        # Повтор без reply_parameters: причина могла быть в них.
+        await _send_rich(callback.message, body, plain_text=plain_body)
 
 
 async def _apply_updates(bot: Any, chat_id: int, token: int) -> None:
@@ -475,11 +600,16 @@ async def _apply_updates(bot: Any, chat_id: int, token: int) -> None:
             sentence = state.sentence_data.get(sentence_id)
             if sentence is None:
                 continue
+            if sentence_id in state.plain:
+                # Сообщение ушло простым текстом: конвертация text↔rich через
+                # edit не гарантирована, поэтому не тратим запросы.
+                continue
             html_text = build_sentence_html(
                 sentence,
                 state.translations.get(sentence_id),
                 state.structures.get(sentence_id),
                 state.display,
+                state.chunks,
             )
             if state.rendered.get(sentence_id) == html_text:
                 continue
@@ -535,12 +665,13 @@ async def _show_paragraph(
 
     await _delete_messages(message.bot, chat_id, old_ids)
 
-    display = data.get("structure_display") or "off"
+    display = _effective_display(data.get("structure_display"))
     state = ParagraphState(
         book_id=book_id,
         paragraph=paragraph,
         token=token,
         display=display,
+        chunks=bool(data.get("structure_chunks")),
         model=data.get("structure_model"),
     )
 
@@ -555,8 +686,9 @@ async def _show_paragraph(
     )
     state.header_id = header.message_id if header else None
 
+    sentences = data.get("sentences") or []
     missing_translation = False
-    for sentence in data.get("sentences") or []:
+    for sentence in sentences:
         sentence_id = int(sentence.get("id"))
         translation = sentence.get("translation")
         state.sentence_data[sentence_id] = sentence
@@ -565,15 +697,79 @@ async def _show_paragraph(
         else:
             missing_translation = True
 
-        html_text = build_sentence_html(sentence, translation, None, display)
-        sent = await _send_rich(
-            message,
-            html_text,
-            reply_markup=sentence_keyboard(sentence_id),
-        )
-        if sent is not None:
-            state.messages.append((sentence_id, sent.message_id))
-            state.rendered[sentence_id] = html_text
+    if display == "colors":
+        # Виджет нельзя редактировать: сначала добираем перевод и разбор,
+        # затем отправляем сразу готовые цветные сообщения.
+        if missing_translation:
+            try:
+                state.translations.update(
+                    await api.translate_paragraph(tg_id, book_id, paragraph)
+                )
+            except Exception as exc:  # noqa: BLE001 - некритично для чтения
+                log.warning("translate for widget failed: %s", exc)
+        if state.model:
+            try:
+                payload = await api.structures(
+                    tg_id, book_id, paragraph, state.model
+                )
+                state.structures.update(
+                    {
+                        int(key): value
+                        for key, value in (
+                            payload.get("structures") or {}
+                        ).items()
+                    }
+                )
+            except Exception as exc:  # noqa: BLE001 - покажем без разбора
+                log.warning("structure for widget failed: %s", exc)
+
+        for sentence in sentences:
+            sentence_id = int(sentence.get("id"))
+            translation = state.translations.get(sentence_id)
+            structure = state.structures.get(sentence_id)
+            widget_html, _height = build_sentence_widget(
+                sentence, translation, structure, state.chunks
+            )
+            sent = await _send_widget(
+                message,
+                widget_html,
+                reply_markup=sentence_keyboard(sentence_id),
+            )
+            if sent is None:
+                # Запасной вариант: rich-сообщение с эмодзи-метками.
+                result = await _send_rich(
+                    message,
+                    build_sentence_html(
+                        sentence, translation, structure, "emoji", state.chunks
+                    ),
+                    plain_text=build_sentence_plain(sentence, translation),
+                    reply_markup=sentence_keyboard(sentence_id),
+                )
+                sent = result.message
+                if sent is not None and result.plain:
+                    state.plain.add(sentence_id)
+            if sent is not None:
+                state.messages.append((sentence_id, sent.message_id))
+    else:
+        for sentence in sentences:
+            sentence_id = int(sentence.get("id"))
+            translation = state.translations.get(sentence_id)
+            html_text = build_sentence_html(
+                sentence, translation, None, display, state.chunks
+            )
+            result = await _send_rich(
+                message,
+                html_text,
+                plain_text=build_sentence_plain(sentence, translation),
+                reply_markup=sentence_keyboard(sentence_id),
+            )
+            sent = result.message
+            if sent is not None:
+                state.messages.append((sentence_id, sent.message_id))
+                if result.plain:
+                    state.plain.add(sentence_id)
+                else:
+                    state.rendered[sentence_id] = html_text
 
     nav = await _send(
         message,
@@ -593,14 +789,15 @@ async def _show_paragraph(
     except ApiError as exc:
         log.warning("save_position failed: %s", exc)
 
-    if missing_translation:
+    if missing_translation and display != "colors":
         _translation_tasks[chat_id] = asyncio.create_task(
             _fill_translations(message.bot, api, tg_id, chat_id, token)
         )
-    if display != "off" and state.model and state.messages:
-        _structure_tasks[chat_id] = asyncio.create_task(
-            _fill_structures(message.bot, api, tg_id, chat_id, token)
-        )
+    if display not in ("off", "colors") or state.chunks:
+        if state.model and state.messages:
+            _structure_tasks[chat_id] = asyncio.create_task(
+                _fill_structures(message.bot, api, tg_id, chat_id, token)
+            )
 
 
 async def _fill_translations(
@@ -658,7 +855,9 @@ async def _fill_structures(
     if payload.get("model"):
         state.model = payload["model"]
     if payload.get("display"):
-        state.display = payload["display"]
+        state.display = _effective_display(payload.get("display"))
+    if payload.get("chunks") is not None:
+        state.chunks = bool(payload.get("chunks"))
     await _apply_updates(bot, chat_id, token)
     _structure_tasks.pop(chat_id, None)
 

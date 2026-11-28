@@ -1,4 +1,5 @@
 from sqlalchemy import (
+    Boolean,
     Integer,
     Text,
     String,
@@ -335,6 +336,33 @@ class SentenceAudio(Base):
         return f"<SentenceAudio(sentence_id={self.sentence_id}, lang={self.lang!r})>"
 
 
+class PhraseTranslation(Base):
+    """Кэш перевода смысловых групп (предложение + фраза + язык)."""
+
+    __tablename__ = "phrase_translations"
+
+    sentence_id: Mapped[int] = mapped_column(
+        ForeignKey("sentences.id_sentence", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    lang: Mapped[str] = mapped_column(String(16), primary_key=True)
+    phrase_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    phrase: Mapped[str] = mapped_column(Text, nullable=False)
+    source_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    provider: Mapped[Optional[str]] = mapped_column(Text)
+    model: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, server_default=func.now()
+    )
+
+    def __repr__(self):
+        return (
+            f"<PhraseTranslation(sentence_id={self.sentence_id}, "
+            f"phrase={self.phrase!r})>"
+        )
+
+
 class UserPreference(Base):
     """Пользовательские настройки разбора предложений."""
 
@@ -345,6 +373,9 @@ class UserPreference(Base):
     )
     structure_model: Mapped[Optional[str]] = mapped_column(Text)
     structure_display: Mapped[Optional[str]] = mapped_column(Text)
+    structure_chunks: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, server_default=func.now()
     )

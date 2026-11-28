@@ -14,6 +14,7 @@ from db import models
 class StructurePreferences:
     model: Optional[str]
     display: Optional[str]
+    chunks: bool = False
 
 
 async def get_preferences(
@@ -26,9 +27,11 @@ async def get_preferences(
     )
     row = result.scalar_one_or_none()
     if row is None:
-        return StructurePreferences(model=None, display=None)
+        return StructurePreferences(model=None, display=None, chunks=False)
     return StructurePreferences(
-        model=row.structure_model, display=row.structure_display
+        model=row.structure_model,
+        display=row.structure_display,
+        chunks=bool(row.structure_chunks),
     )
 
 
@@ -38,11 +41,13 @@ async def save_preferences(
     *,
     model: Optional[str],
     display: Optional[str],
+    chunks: bool = False,
 ) -> StructurePreferences:
     stmt = insert(models.UserPreference).values(
         user_id=user_id,
         structure_model=model,
         structure_display=display,
+        structure_chunks=chunks,
     )
     await db.execute(
         stmt.on_conflict_do_update(
@@ -50,8 +55,9 @@ async def save_preferences(
             set_={
                 "structure_model": stmt.excluded.structure_model,
                 "structure_display": stmt.excluded.structure_display,
+                "structure_chunks": stmt.excluded.structure_chunks,
                 "updated_at": func.now(),
             },
         )
     )
-    return StructurePreferences(model=model, display=display)
+    return StructurePreferences(model=model, display=display, chunks=chunks)

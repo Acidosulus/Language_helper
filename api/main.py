@@ -35,6 +35,7 @@ from settings import Settings
 from translate import (
     TranslationError,
     explain_sentence,
+    translate_phrases,
     translate_sentences,
 )
 import structure as structure_service
@@ -1055,6 +1056,61 @@ def _resolve_structure_display(requested: Optional[str]) -> str:
     return DEFAULT_STRUCTURE_DISPLAY
 
 
+async def _attach_phrase_translations(
+    db: AsyncSession,
+    sentences: list,
+    structures: dict[int, dict],
+) -> None:
+    """Дополняет смысловые группы переводами (LLM + кэш в БД).
+
+    Вызывается только для режима ``table_full``: остальным режимам перевод
+    фраз не нужен и лишние токены им ни к чему.
+    """
+    lang = settings.TRANSLATION_TARGET_LANG
+    for sentence in sentences:
+        structure = structures.get(sentence.id_sentence) or {}
+        phrases = structure.get("phrases") or []
+        if not phrases:
+            continue
+
+        texts: list[str] = []
+        for item in phrases:
+            text = (item.get("text") or "").strip()
+            if text and text not in texts:
+                texts.append(text)
+        if not texts:
+            continue
+
+        source_hash = sentence_cache.text_hash(sentence.sentence)
+        translations = await sentence_cache.get_cached_phrase_translations(
+            db, sentence.id_sentence, lang, source_hash, texts
+        )
+        missing = [text for text in texts if text not in translations]
+
+        if missing:
+            try:
+                result = await translate_phrases(missing, target_lang=lang)
+            except TranslationError as exc:
+                log.warning("phrase translation failed: %s", exc)
+            else:
+                fresh = dict(zip(missing, result.translations))
+                translations.update(fresh)
+                await sentence_cache.save_phrase_translations(
+                    db,
+                    sentence.id_sentence,
+                    lang=lang,
+                    source_hash=source_hash,
+                    translations=fresh,
+                    provider=result.provider,
+                    model=result.model,
+                )
+
+        for item in phrases:
+            text = (item.get("text") or "").strip()
+            if text in translations:
+                item["translation"] = translations[text]
+
+
 def _require_bot_token(request: Request) -> None:
     """Проверяет общий секрет, которым сервис бота вызывает внутренние ручки."""
     expected = settings.BOT_API_TOKEN
@@ -1191,6 +1247,7 @@ async def get_structure_settings(
     return dto.StructureSettingsOut(
         model=_resolve_structure_model(prefs.model),
         display=_resolve_structure_display(prefs.display),
+        chunks=prefs.chunks,
         default_model=structure_service.default_model(),
         default_display=DEFAULT_STRUCTURE_DISPLAY,
         models=structure_service.available_models(),
@@ -1218,11 +1275,17 @@ async def update_structure_settings(
     ):
         raise HTTPException(status_code=400, detail="Unknown display mode")
 
+    current = await user_preferences.get_preferences(db, current_user.user_id)
     await user_preferences.save_preferences(
         db,
         current_user.user_id,
-        model=payload.model,
-        display=payload.display,
+        model=payload.model if payload.model is not None else current.model,
+        display=(
+            payload.display
+            if payload.display is not None
+            else current.display
+        ),
+        chunks=payload.chunks if payload.chunks is not None else current.chunks,
     )
     return await get_structure_settings(current_user=current_user, db=db)
 
@@ -1305,6 +1368,7 @@ async def get_telegram_book_paragraph(
         ],
         structure_model=effective_model,
         structure_display=effective_display,
+        structure_chunks=prefs.chunks,
     )
 
 
@@ -1380,7 +1444,7 @@ async def telegram_paragraph_structures(
     book_id: int,
     paragraph: int,
     payload: dto.TelegramStructuresIn,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db_autocommit),
 ):
     """Синтаксический разбор всех предложений абзаца (без LLM, без кэша)."""
     _require_bot_token(request)
@@ -1417,9 +1481,14 @@ async def telegram_paragraph_structures(
             log.warning("structure failed: %s", exc)
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+    display = _resolve_structure_display(prefs.display)
+    if display == "table_full":
+        await _attach_phrase_translations(db, sentences, structures)
+
     return dto.TelegramStructuresOut(
         model=effective_model,
-        display=_resolve_structure_display(prefs.display),
+        display=display,
+        chunks=prefs.chunks,
         structures=structures,
     )
 

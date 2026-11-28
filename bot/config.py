@@ -12,6 +12,17 @@ class Config:
     api_base_url: str
     bot_api_token: str
     telegram_proxy: Optional[str] = None
+    # HTML-виджеты (sendWidget) отключены Telegram на сервере для обычных ботов
+    # в production. Включать только если фичу вернут (TELEGRAM_WIDGETS=1).
+    widgets_enabled: bool = False
+
+
+_TRUE_VALUES = {"1", "true", "yes", "on"}
+
+
+def _load_widgets_enabled() -> bool:
+    """Читает TELEGRAM_WIDGETS; по умолчанию виджеты выключены."""
+    return (os.getenv("TELEGRAM_WIDGETS") or "").strip().lower() in _TRUE_VALUES
 
 
 _ALLOWED_PROXY_SCHEMES = {"http", "https", "socks4", "socks5"}
@@ -61,4 +72,5 @@ def load_config() -> Config:
         api_base_url=api_base_url.rstrip("/"),
         bot_api_token=bot_api_token,
         telegram_proxy=_load_proxy(),
+        widgets_enabled=_load_widgets_enabled(),
     )

@@ -12,7 +12,7 @@ from aiogram.types import TelegramObject
 
 from api_client import ApiClient
 from config import load_config, mask_proxy
-from handlers import router
+from handlers import router, set_widgets_enabled
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +40,7 @@ async def main() -> None:
     )
 
     config = load_config()
+    set_widgets_enabled(config.widgets_enabled)
     api = ApiClient(config.api_base_url, config.bot_api_token)
 
     # Прокси нужен там, где api.telegram.org недоступен напрямую (например, PROD).
@@ -60,6 +61,13 @@ async def main() -> None:
     dispatcher.include_router(router)
 
     log.info("Starting bot, API at %s", config.api_base_url)
+    if config.widgets_enabled:
+        log.info("HTML widgets are enabled (TELEGRAM_WIDGETS)")
+    else:
+        log.info(
+            "HTML widgets are disabled; 'colors' mode falls back to emoji "
+            "markers (set TELEGRAM_WIDGETS=1 to enable)"
+        )
     if config.telegram_proxy:
         log.info(
             "Telegram traffic goes through proxy %s",

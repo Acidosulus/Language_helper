@@ -231,11 +231,13 @@ class TelegramParagraphOut(BaseModel):
     # Пользовательские настройки разбора (если не заданы — значения по умолчанию).
     structure_model: Optional[str] = None
     structure_display: Optional[str] = None
+    structure_chunks: bool = False
 
 
 class StructureSettingsIn(BaseModel):
     model: Optional[str] = None
     display: Optional[str] = None
+    chunks: Optional[bool] = None
 
 
 class StructureDisplayOut(BaseModel):
@@ -248,6 +250,7 @@ class StructureDisplayOut(BaseModel):
 class StructureSettingsOut(BaseModel):
     model: Optional[str] = None
     display: Optional[str] = None
+    chunks: bool = False
     default_model: Optional[str] = None
     default_display: str = "emoji"
     models: list[str] = Field(default_factory=list)
@@ -267,6 +270,7 @@ class TelegramStructuresIn(BaseModel):
 class TelegramStructuresOut(BaseModel):
     model: str
     display: str
+    chunks: bool = False
     structures: dict[int, dict] = Field(default_factory=dict)
 
 

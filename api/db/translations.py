@@ -20,6 +20,11 @@ def text_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def phrase_hash(phrase: str) -> str:
+    """Ключ кэша перевода смысловой группы."""
+    return hashlib.sha256(phrase.encode("utf-8")).hexdigest()
+
+
 async def get_cached_translations(
     db: AsyncSession,
     sentences: Sequence[models.Sentence],
@@ -128,6 +133,72 @@ async def save_explanation(
             },
         )
     )
+
+
+async def get_cached_phrase_translations(
+    db: AsyncSession,
+    sentence_id: int,
+    lang: str,
+    source_hash: str,
+    phrases: Sequence[str],
+) -> dict[str, str]:
+    """Переводы смысловых групп, актуальные для текущей версии предложения."""
+    hashes = {phrase_hash(phrase): phrase for phrase in phrases if phrase}
+    if not hashes:
+        return {}
+
+    result = await db.execute(
+        select(models.PhraseTranslation).where(
+            models.PhraseTranslation.sentence_id == sentence_id,
+            models.PhraseTranslation.lang == lang,
+            models.PhraseTranslation.phrase_hash.in_(list(hashes)),
+        )
+    )
+    translations: dict[str, str] = {}
+    for row in result.scalars().all():
+        if row.source_hash != source_hash:
+            continue
+        translations[row.phrase] = row.text
+    return translations
+
+
+async def save_phrase_translations(
+    db: AsyncSession,
+    sentence_id: int,
+    *,
+    lang: str,
+    source_hash: str,
+    translations: dict[str, str],
+    provider: Optional[str],
+    model: Optional[str],
+) -> None:
+    for phrase, text in translations.items():
+        phrase = (phrase or "").strip()
+        text = (text or "").strip()
+        if not phrase or not text:
+            continue
+        stmt = insert(models.PhraseTranslation).values(
+            sentence_id=sentence_id,
+            lang=lang,
+            phrase_hash=phrase_hash(phrase),
+            phrase=phrase,
+            source_hash=source_hash,
+            text=text,
+            provider=provider,
+            model=model,
+        )
+        await db.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["sentence_id", "lang", "phrase_hash"],
+                set_={
+                    "phrase": stmt.excluded.phrase,
+                    "source_hash": stmt.excluded.source_hash,
+                    "text": stmt.excluded.text,
+                    "provider": stmt.excluded.provider,
+                    "model": stmt.excluded.model,
+                },
+            )
+        )
 
 
 async def get_cached_audio(

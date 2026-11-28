@@ -344,11 +344,100 @@ wsl -e bash -lc "bash -n /mnt/i/Language_helper/api/entrypoint.sh"
 - В БД разбор **не кэшируется** (на этапе гипотезы): считается на CPU при
   каждом запросе `/api/telegram/book/{id}/paragraph/{n}/structures`.
 - Настройки пользователя — таблица `user_preferences`
-  (`structure_model`, `structure_display`), миграция `e6f1a2b3c4d5`.
-  Менять их можно на сайте: «Настройки аккаунта → Разбор предложений».
-- Режимы: `off`, `colors` (только браузер: настоящие цвета), `emoji`,
-  `labels`, `tree`, `table`. В Telegram цвета текста нет, поэтому `colors`
-  рисуется эмодзи-метками.
+  (`structure_model`, `structure_display`, `structure_chunks`), миграции
+  `e6f1a2b3c4d5` и `a2b3c4d5e6f7`. Менять их можно на сайте:
+  «Настройки аккаунта → Разбор предложений».
+- Режимы (`api/structure.py:DISPLAY_MODES`): `off`, `colors`, `emoji`,
+  `labels`, `marks`, `qtree`, `tree`, `table`, `table_full`.
+  У каждого есть флаг `web` (доступность на сайте) в `DISPLAY_MODES`.
+  На сайте `colors` — CSS-цвета в тексте. В Telegram `colors` отправляется
+  HTML-виджетом (`sendWidget`): настоящие цвета, но сообщение нельзя
+  редактировать, поэтому перевод и разбор догружаются **до** отправки;
+  при превышении лимита gzip 4096 байт или ошибке — fallback на `emoji`
+  в rich-сообщении.
+- **«Смысловые группы» (`chunks`) — отдельная галочка, а не режим.** Раньше
+  были режимом `chunks`; теперь это независимая опция `structure_chunks`,
+  работает параллельно с любым способом отображения (в т.ч. с `off`).
+  Скобки **встраиваются в само предложение**, а не дублируют его отдельной
+  строкой: `formatting._render_segments` собирает единую сетку границ ролей
+  (`groups`) и чанков (`chunk_spans`), рисуя одну строку с разметкой ролей и
+  `[...]` вокруг смысловых групп. API отдаёт `structure_chunks` в
+  `/paragraph`, `chunks`+`chunk_spans` в `/structures`.
+  Миграция `a2b3c4d5e6f7` переносит старый `display='chunks'` в галочку.
+- **Легенда-расшифровка ролей убрана для `emoji` и `marks`** (в боте и в
+  превью сайта): пользователь должен сам различать роли. Легенда осталась
+  только для настоящих цветов (`colors`, виджет) — там она часть вывода.
+- **`qtree` начинается с самого текста предложения**, затем идёт дерево:
+  полезно и прочитать, и разобрать. То же в `tree`.
+- **`marks` — акценты без цвета** (работает и в Telegram, и в браузере).
+  Соответствие роль → теги в `api/structure.py:ROLE_DEFS[*]["accent"]`:
+  `subject=mark`, `predicate=u`, `object=mark+u`, `adverbial=i`,
+  `clause=mark+i`. API отдаёт это в `groups[].accent`; бот рендерит
+  `formatting._wrap_accent`, браузер — классы `.structure-accent-*`
+  (`App.css`).
+- **`math` (LaTeX `\textcolor`) попробовали и убрали**: в Web-клиенте цвет
+  появлялся, но терялись все пробелы; в остальных клиентах — без цвета.
+  Режим удалён из `DISPLAY_MODES`, `formatting` и фронтенда.
+- **Смысловые группы (chunks / qtree / table_full)** — без LLM-грамматики,
+  только spaCy. `api/structure.py` строит клаузы и фразы:
+  `_core_span` (поддерево без `punct`/`advmod`), `_clause_node`,
+  `_build_phrase_tree`, `_build_chunks`, `_render_phrase_tree`,
+  `_flatten_phrases`. Ключевое правило — **группы крупные, смысловые**
+  (`[to give them confidence]` одним чанком), а не пословно. Пунктуация
+  снаружи, союзы отдельной строкой (`<br>`). `cc` берётся не с первого
+  конъюнкта, а через `_cc_before(head)` + sentinel `_AUTO_CC`, иначе `but`
+  дублировался во вложенной клаузе. Вложенные клауза-ноды отдают в chunks
+  `subtree_start/subtree_end`, а не длину текста.
+  `parse_sentence()` возвращает `chunks`, `phrase_tree`, `phrases`.
+  - `chunks` — текст в квадратных скобках по группам (`_chunks_block`).
+  - `qtree` — текстовое дерево с ролевыми вопросами в `<pre>`
+    (`_phrase_tree_block`, словари `_DEP_QUESTIONS`, `_PREP_QUESTIONS`,
+    `_CC_QUESTIONS`, роли `_PHRASE_ROLE_RU`).
+  - `table_full` — таблица «Слово / Роль / Вопрос / Перевод», **строки —
+    фразы, не токены** (`_phrase_table_block`). Перевод фраз — через LLM
+    (DeepSeek), см. ниже. Рендер: `SentenceStructure.js` (chunks/qtree/
+    table_full), подписи режимов в `AccountSettings.js`.
+- **Кэш переводов фраз — `phrase_translations`** (миграция
+  `f1a2b3c4d5e6`, `down_revision=e6f1a2b3c4d5`). PK
+  `(sentence_id, lang, phrase_hash)`; `api/db/translations.py`:
+  `phrase_hash`, `get_cached_phrase_translations`,
+  `save_phrase_translations` (upsert). Перевод — `api/translate.py`:
+  `translate_phrases` + `_PHRASE_SYSTEM_PROMPT`, ответ JSON
+  `{"translations": [...]}`, длина сверяется (`TranslationError` прочь).
+  `api/main.py:_attach_phrase_translations` вызывается **только** для
+  `display == "table_full"`: из кэша, недостающие — одним запросом на
+  предложение, затем сохранение. Эндпоинт `/structures` на
+  `get_db_autocommit`.
+  **Миграция `f1a2b3c4d5e6` применена только на DEV; на PROD — нет.**
+- **Сборка фронта — только в Docker** (`Dockerfile_nginx`, node:18);
+  локальный `npm run build` на хосте падает из-за битого
+  `node_modules/react-dom` (`react-dom-client.production.js`). Поэтому UI
+  проверяется после `docker build -f deployment/Dockerfile_nginx` и
+  пересоздания контейнера `frontend`.
+- **Telegram отключил виджеты в production (с 13.11.2026).** `sendWidget`
+  отвечает `INPUT_MEDIA_WIDGET_NOT_ALLOWED` обычным ботам даже в личном чате;
+  Premium не помогает, заявок на доступ нет
+  ([tdlib/telegram-bot-api#947](https://github.com/tdlib/telegram-bot-api/issues/947),
+  комментарий контрибьютора Bot API от 13.11.2026: «general bots aren't allowed
+  to use widgets even in private chats»; 24.11.2026: «Currently, it is
+  impossible to enable widgets in production»). Поэтому в боте виджеты
+  выключены по умолчанию: `TELEGRAM_WIDGETS` (default `0`, см.
+  `bot/config.py:load_config`), а `colors` в боте автоматически понижается до
+  `emoji` (`handlers._effective_display`). На сайте `colors` работает как
+  раньше. Если Telegram вернёт фичу — поставить `TELEGRAM_WIDGETS=1`.
+- **Rich messages отклоняются сервером за:** > 32 768 UTF-8 символов; > 500
+  блоков (считая вложенные, элементы списков, строки таблиц, блоки цитат и
+  details); > 16 уровней вложенности; > 50 медиа; > 20 колонок в таблице;
+  невалидный HTML (неэкранированные `<`, `>`, `&` вне тегов); разметку в
+  ячейках таблицы кроме inline; пустой `InputRichMessage` или сразу несколько
+  из `html`/`markdown`/`blocks`. В production `sendRichMessage` продолжает
+  работать (в отличие от виджетов).
+- **Запасной путь и диагностика.** `handlers._send_rich` при отказе rich
+  отправляет plain-text версию (`formatting.build_sentence_plain` /
+  `build_explanation_plain`), такие предложения попадают в `state.plain` и не
+  редактируются. Отказы логируются на `WARNING` с `html_len` и `gzip_len`
+  (`_send_rich`, `_send_widget`, `_edit_rich`) — раньше `_edit_rich` писал на
+  `debug`, и в production причину 400 было не видно.
 - Чтение в боте переведено на **rich messages**
   (`aiogram.types.InputRichMessage`, `Bot.send_rich_message`,
   `edit_message_text(rich_message=...)`): `<tg-spoiler>`, `<sup>`, `<mark>`,

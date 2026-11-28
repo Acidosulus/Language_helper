@@ -22,6 +22,7 @@ function AccountSettings() {
   const [structureSettings, setStructureSettings] = useState(null);
   const [structureModel, setStructureModel] = useState('');
   const [structureDisplay, setStructureDisplay] = useState('emoji');
+  const [structureChunks, setStructureChunks] = useState(false);
   const [structureSaving, setStructureSaving] = useState(false);
   const [structureError, setStructureError] = useState('');
   const [structureSaved, setStructureSaved] = useState(false);
@@ -59,6 +60,7 @@ function AccountSettings() {
       setStructureSettings(data);
       setStructureModel(data.model || data.default_model || '');
       setStructureDisplay(data.display || data.default_display || 'emoji');
+      setStructureChunks(!!data.chunks);
     } catch (e) {
       console.error('Failed to load structure settings', e);
       setStructureError('Не удалось загрузить настройки разбора.');
@@ -107,6 +109,7 @@ function AccountSettings() {
         body: JSON.stringify({
           model: structureModel,
           display: structureDisplay,
+          chunks: structureChunks,
         }),
       });
       if (!res.ok) {
@@ -117,6 +120,7 @@ function AccountSettings() {
       setStructureSettings(data);
       setStructureModel(data.model || structureModel);
       setStructureDisplay(data.display || structureDisplay);
+      setStructureChunks(!!data.chunks);
       setStructureSaved(true);
       setTimeout(() => setStructureSaved(false), 2000);
     } catch (e) {
@@ -332,11 +336,26 @@ function AccountSettings() {
                 {structureSettings.displays.map((mode) => (
                   <option key={mode.id} value={mode.id}>
                     {mode.label}
-                    {mode.telegram ? '' : ' (только сайт)'}
+                    {mode.web || mode.id === 'off'
+                      ? ''
+                      : mode.telegram
+                        ? ' (только Telegram)'
+                        : ' (только сайт)'}
                   </option>
                 ))}
               </select>
             </p>
+            <label className="settings-checkbox">
+              <input
+                type="checkbox"
+                checked={structureChunks}
+                onChange={(e) => {
+                  setStructureChunks(e.target.checked);
+                  setStructureSaved(false);
+                }}
+              />
+              Смысловые группы (работает параллельно с любым способом)
+            </label>
             <p className="settings-row">
               <span className="settings-label">Модель разбора</span>
               <select
@@ -374,6 +393,7 @@ function AccountSettings() {
                 <SentenceStructure
                   structure={previewStructure}
                   display={structureDisplay}
+                  chunks={structureChunks}
                 />
               </div>
             )}

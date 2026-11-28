@@ -67,6 +67,8 @@ services:
       API_BASE_URL: http://api:8000
       # Optional proxy for api.telegram.org (e.g. http://user:pass@host:4067).
       TELEGRAM_PROXY: ${TELEGRAM_PROXY:-}
+      # HTML widgets are disabled by Telegram in production; keep off unless it changes.
+      TELEGRAM_WIDGETS: ${TELEGRAM_WIDGETS:-0}
     depends_on:
       - api
     networks:

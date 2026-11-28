@@ -29,7 +29,7 @@ _SYSTEM_PROMPT = (
     "Keep the same order and the same number of sentences. "
     "Translate faithfully but naturally, as a published book would read. "
     "Do not add explanations, notes, transliteration or alternatives. "
-    "Reply with strict JSON only: {\"translations\": [\"...\", \"...\"]} "
+    'Reply with strict JSON only: {"translations": ["...", "..."]} '
     "where the array length equals the number of input sentences."
 )
 
@@ -60,6 +60,16 @@ _EXPLAIN_SYSTEM_PROMPT = (
     "Reply in Russian, concisely (up to about 1200 characters), "
     "as plain text with short headings and bullet lines. "
     "Do not use Markdown, tables or code fences."
+)
+
+
+_PHRASE_SYSTEM_PROMPT = (
+    "You are a concise English-Russian dictionary for language learners. "
+    "Translate each short English phrase or word naturally and briefly "
+    "(usually 1-3 words). Keep the original order. Don't add notes, "
+    "transcription or alternatives. "
+    'Reply with strict JSON only: {"translations": ["...", "..."]} '
+    "where the array length equals the number of input phrases."
 )
 
 
@@ -137,9 +147,7 @@ async def _translate_as_paragraph(
     client: httpx.AsyncClient, sentences: Sequence[str]
 ) -> list[str] | None:
     chars = sum(len(sentence) for sentence in sentences)
-    payload = json.dumps(
-        {"sentences": list(sentences)}, ensure_ascii=False
-    )
+    payload = json.dumps({"sentences": list(sentences)}, ensure_ascii=False)
     messages = [
         {"role": "system", "content": _SYSTEM_PROMPT},
         {
@@ -157,9 +165,7 @@ async def _translate_as_paragraph(
     return _extract_translations(raw, len(sentences))
 
 
-async def _translate_single(
-    client: httpx.AsyncClient, sentence: str
-) -> str:
+async def _translate_single(client: httpx.AsyncClient, sentence: str) -> str:
     payload = json.dumps({"sentences": [sentence]}, ensure_ascii=False)
     messages = [
         {"role": "system", "content": _SYSTEM_PROMPT},
@@ -171,13 +177,48 @@ async def _translate_single(
             ),
         },
     ]
-    raw = await _chat(
-        client, messages, _output_token_budget(len(sentence))
-    )
+    raw = await _chat(client, messages, _output_token_budget(len(sentence)))
     parsed = _extract_translations(raw, 1)
     if not parsed:
         raise TranslationError("Model returned no translation")
     return parsed[0]
+
+
+async def translate_phrases(
+    phrases: Sequence[str], *, target_lang: str | None = None
+) -> TranslationResult:
+    """Переводит смысловые группы одного предложения (для таблицы)."""
+    lang = target_lang or settings.TRANSLATION_TARGET_LANG
+    if lang != "ru":
+        raise TranslationError(f"Unsupported target language: {lang}")
+
+    cleaned = [phrase.strip() for phrase in phrases]
+    if not cleaned:
+        return TranslationResult([], "deepseek", settings.DEEPSEEK_MODEL)
+    if not settings.DEEPSEEK_API_KEY:
+        raise TranslationError("DEEPSEEK_API_KEY is not set")
+
+    payload = json.dumps({"phrases": cleaned}, ensure_ascii=False)
+    messages = [
+        {"role": "system", "content": _PHRASE_SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": (
+                "Translate the phrases below. "
+                f"Return exactly {len(cleaned)} translations.\n\n{payload}"
+            ),
+        },
+    ]
+    chars = sum(len(phrase) for phrase in cleaned)
+    async with httpx.AsyncClient(
+        timeout=settings.TRANSLATION_TIMEOUT_SECONDS
+    ) as client:
+        raw = await _chat(client, messages, _output_token_budget(chars))
+
+    parsed = _extract_translations(raw, len(cleaned))
+    if parsed is None:
+        raise TranslationError("Model returned unexpected phrase translations")
+    return TranslationResult(parsed, "deepseek", settings.DEEPSEEK_MODEL)
 
 
 async def translate_sentences(
@@ -234,9 +275,7 @@ async def translate_sentences(
         return TranslationResult(list(results), "deepseek", model)
 
 
-async def explain_sentence(
-    sentence: str, book_name: str
-) -> ExplanationResult:
+async def explain_sentence(sentence: str, book_name: str) -> ExplanationResult:
     """LLM-разбор предложения: идиомы, отсылки, структура.
 
     :raises TranslationError: если разбор невозможен.
