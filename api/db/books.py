@@ -115,6 +115,20 @@ async def get_paragraph(
     return res.scalars().all()
 
 
+async def get_sentence(
+    db: AsyncSession, sentence_id: int, user_name: str
+):
+    """Возвращает предложение, только если книга принадлежит пользователю."""
+    res = await db.execute(
+        select(models.Sentence)
+        .join(models.Book, models.Sentence.id_book == models.Book.id_book)
+        .join(models.User, models.Book.user_id == models.User.user_id)
+        .where(models.User.name == user_name)
+        .where(models.Sentence.id_sentence == sentence_id)
+    )
+    return res.scalar_one_or_none()
+
+
 async def save_book_position(
     db: AsyncSession,
     id_book: int,

@@ -15,6 +15,7 @@ COMPOSE_FILE="deployment/docker-compose.dev.yml"
 ENV_FILE="deployment/.env.dev"
 API_IMAGE="language-helper-api:latest"
 NGINX_IMAGE="lang-helper-nginx:latest"
+BOT_IMAGE="language-helper-bot:latest"
 DEFAULT_DUMP_DIR="/mnt/c/Users/Acidos/Backups/LanguageHelper"
 
 BUILD=0
@@ -62,6 +63,10 @@ fi
 if [[ "$BUILD" == "1" ]] || ! docker image inspect "$NGINX_IMAGE" >/dev/null 2>&1; then
   echo "==> Building nginx/frontend image ($NGINX_IMAGE)"
   docker build -f deployment/Dockerfile_nginx -t "$NGINX_IMAGE" .
+fi
+if [[ "$BUILD" == "1" ]] || ! docker image inspect "$BOT_IMAGE" >/dev/null 2>&1; then
+  echo "==> Building bot image ($BOT_IMAGE)"
+  docker build -f deployment/Dockerfile_bot -t "$BOT_IMAGE" .
 fi
 
 echo "==> Starting database"
@@ -116,11 +121,12 @@ else
   echo "==> Database already populated ($TABLE_COUNT tables); skipping seed"
 fi
 
-echo "==> Starting api and frontend"
-compose up -d api frontend
+echo "==> Starting api, bot and frontend"
+compose up -d api bot frontend
 
 echo
 echo "==> DEV stack is up:"
 echo "    Frontend: https://localhost:${DEV_FRONTEND_PORT}"
 echo "    API:      http://localhost:${DEV_API_PORT}/api/me"
 echo "    DB:       localhost:${DEV_DB_PORT} (user ${DB_USER}, db ${DB_NAME})"
+echo "    Bot:      @${TELEGRAM_BOT_USERNAME} (long polling)"

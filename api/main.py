@@ -3,6 +3,8 @@ from typing import Literal, Optional
 from fastapi import FastAPI, Request, Form, Depends, HTTPException, Response
 from datetime import datetime, timezone
 import hashlib
+import secrets
+import uuid
 from fastapi.responses import StreamingResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -15,20 +17,25 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.exc import OperationalError, DBAPIError
 
-from db import syllables, books, phrases, models, dto, pages
+from db import syllables, books, phrases, models, dto, pages, telegram
+from db import translations as sentence_cache
 from pydantic import BaseModel
 from io import BytesIO
 import gtts
 import httpx
 import json
 import anyio
+import logging
+import re
 
 from db.dto import SyllablesInTextIn
 from wooordhunt import parser
 from settings import Settings
+from translate import TranslationError, translate_sentences
 
 
 settings = Settings()
+log = logging.getLogger(__name__)
 
 app = FastAPI()
 
@@ -89,7 +96,7 @@ async def get_db_autocommit() -> AsyncSession:
         await db.rollback()
         raise
     finally:
-        db.close()
+        await db.close()
 
 
 # Глобальные обработчики ошибок БД, чтобы не отдавать 500 и стек-трейс клиенту
@@ -200,7 +207,11 @@ async def register(
             status_code=400, detail="Пользователь уже существует"
         )
     hashed_password = pwd_context.hash(password)
-    new_user = models.User(name=username, hashed_password=hashed_password)
+    new_user = models.User(
+        name=username,
+        uuid=str(uuid.uuid4()),
+        hashed_password=hashed_password,
+    )
     db.add(new_user)
     await db.commit()
     return {"message": "Регистрация успешна"}
@@ -957,9 +968,9 @@ async def set_tile_order_endpoint(
 
 @app.post("/api/syllables/learned")
 async def set_syllable_as_learned(
-        request: Request,
-        payload: dto.SyllableId,
-        db: AsyncSession = Depends(get_db_autocommit),
+    request: Request,
+    payload: dto.SyllableId,
+    db: AsyncSession = Depends(get_db_autocommit),
 ):
     """Помечает слово как изученное"""
     username = request.session.get("user")
@@ -977,9 +988,9 @@ async def set_syllable_as_learned(
 
 @app.post("/api/syllables/unlearned")
 async def set_syllable_as_unlearned(
-        request: Request,
-        payload: dto.SyllableId,
-        db: AsyncSession = Depends(get_db_autocommit),
+    request: Request,
+    payload: dto.SyllableId,
+    db: AsyncSession = Depends(get_db_autocommit),
 ):
     """Помечает слово как не изученное"""
     username = request.session.get("user")
@@ -993,6 +1004,391 @@ async def set_syllable_as_unlearned(
     )
 
     return {"status": "ok"}
+
+
+# ----- Telegram integration -----
+_TOKEN_RE = re.compile(r"\b[\w'-]+\b", re.UNICODE)
+
+
+def _study_words_per_sentence(
+    sentences: list[models.Sentence],
+    study_words: list[models.Syllable],
+) -> list[list[dto.TelegramStudyWord]]:
+    """Раздаёт слова на изучении по предложениям (с дублями)."""
+    by_sentence: list[list[dto.TelegramStudyWord]] = []
+    for sentence in sentences:
+        tokens = {token.lower() for token in _TOKEN_RE.findall(sentence.sentence)}
+        match = [
+            dto.TelegramStudyWord(
+                word=word.word or "",
+                transcription=word.transcription,
+                translations=word.translations,
+            )
+            for word in study_words
+            if (word.word or "").lower() in tokens
+        ]
+        by_sentence.append(match)
+    return by_sentence
+
+
+def _require_bot_token(request: Request) -> None:
+    """Проверяет общий секрет, которым сервис бота вызывает внутренние ручки."""
+    expected = settings.BOT_API_TOKEN
+    if not expected:
+        raise HTTPException(
+            status_code=503, detail="Telegram bot integration is disabled"
+        )
+    provided = request.headers.get("x-bot-token") or ""
+    if not secrets.compare_digest(provided, expected):
+        raise HTTPException(status_code=401, detail="Invalid bot token")
+
+
+def _telegram_deep_link(code: str) -> Optional[str]:
+    username = (settings.TELEGRAM_BOT_USERNAME or "").lstrip("@")
+    if not username:
+        return None
+    return f"https://t.me/{username}?start={code}"
+
+
+@app.post("/api/telegram/link-code", response_model=dto.TelegramLinkCodeOut)
+async def create_telegram_link_code(
+    request: Request,
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Выдаёт одноразовый код и deep link для привязки Telegram."""
+    result = await telegram.create_link_code(
+        db,
+        current_user.name,
+        ttl_minutes=settings.TELEGRAM_LINK_CODE_TTL_MINUTES,
+    )
+    if result is None:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+    # Коммитим до ответа: бот может подтвердить код сразу после его выдачи.
+    await db.commit()
+    return dto.TelegramLinkCodeOut(
+        code=result.code,
+        deep_link=_telegram_deep_link(result.code),
+        expires_at=result.expires_at,
+    )
+
+
+@app.get("/api/telegram/link", response_model=dto.TelegramLinkStatusOut)
+async def get_telegram_link(
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    link = await telegram.get_link_by_user(db, current_user.name)
+    if link is None:
+        return dto.TelegramLinkStatusOut(linked=False)
+    return dto.TelegramLinkStatusOut(
+        linked=True,
+        telegram_username=link.username,
+        telegram_first_name=link.first_name,
+        linked_at=link.linked_at,
+    )
+
+
+@app.delete("/api/telegram/link")
+async def delete_telegram_link(
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    removed = await telegram.unlink_by_user(db, current_user.name)
+    await db.commit()
+    return {"status": "ok", "removed": removed}
+
+
+@app.post("/api/telegram/link/confirm", response_model=dto.TelegramConfirmOut)
+async def confirm_telegram_link(
+    request: Request,
+    payload: dto.TelegramConfirmIn,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Вызывается ботом после /start <code>."""
+    _require_bot_token(request)
+    result = await telegram.confirm_link(
+        db,
+        code=payload.code,
+        telegram_user_id=payload.telegram_user_id,
+        username=payload.username,
+        first_name=payload.first_name,
+        last_name=payload.last_name,
+    )
+    await db.commit()
+    return dto.TelegramConfirmOut(
+        status=result.status, user_name=result.user_name
+    )
+
+
+@app.post("/api/telegram/unlink")
+async def unlink_telegram(
+    request: Request,
+    payload: dto.TelegramUnlinkIn,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Отвязывает Telegram-аккаунт по его id (вызывается ботом)."""
+    _require_bot_token(request)
+    removed = await telegram.unlink_by_telegram_id(db, payload.telegram_user_id)
+    await db.commit()
+    return {"status": "ok", "removed": removed}
+
+
+@app.get("/api/telegram/context", response_model=dto.TelegramContextOut)
+async def get_telegram_context(
+    request: Request,
+    telegram_user_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    """Данные для бота: привязан ли аккаунт и список книг пользователя."""
+    _require_bot_token(request)
+    user_name = await telegram.get_user_name_by_telegram_id(
+        db, telegram_user_id
+    )
+    if not user_name:
+        return dto.TelegramContextOut(linked=False)
+    books_list = await books.get_user_books_with_stats(db, user_name)
+    return dto.TelegramContextOut(
+        linked=True,
+        user_name=user_name,
+        books=[dto.BookWithStatsDTO.model_validate(b) for b in books_list],
+    )
+
+
+@app.get(
+    "/api/telegram/book/{book_id}/paragraph/{paragraph}",
+    response_model=dto.TelegramParagraphOut,
+)
+async def get_telegram_book_paragraph(
+    request: Request,
+    book_id: int,
+    paragraph: int,
+    telegram_user_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    """Один параграф книги для бота: текст, границы и слова на изучении."""
+    _require_bot_token(request)
+    user_name = await telegram.get_user_name_by_telegram_id(
+        db, telegram_user_id
+    )
+    if not user_name:
+        raise HTTPException(status_code=403, detail="Telegram not linked")
+
+    book = await books.get_book(db, book_id, user_name)
+    if book is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+
+    sentences = await books.get_paragraph(
+        db, id_book=book_id, id_paragraph=paragraph, user_name=user_name
+    )
+    cached = await sentence_cache.get_cached_translations(
+        db, sentences, settings.TRANSLATION_TARGET_LANG
+    )
+    text = " ".join(s.sentence for s in sentences)
+    study_words = (
+        await syllables.get_user_syllables_in_text(
+            db, text=text, username=user_name
+        )
+        if text
+        else []
+    )
+
+    return dto.TelegramParagraphOut(
+        book_id=book.id_book,
+        book_name=book.book_name,
+        paragraph=paragraph,
+        min_paragraph=book.Min_Paragraph_Number,
+        max_paragraph=book.Max_Paragraph_Number,
+        current_paragraph=book.current_paragraph,
+        sentences=[
+            dto.TelegramSentenceOut(
+                id=sentence.id_sentence,
+                text=sentence.sentence,
+                translation=cached.get(sentence.id_sentence),
+                study_words=words,
+            )
+            for sentence, words in zip(
+                sentences, _study_words_per_sentence(sentences, study_words)
+            )
+        ],
+    )
+
+
+@app.post(
+    "/api/telegram/book/{book_id}/paragraph/{paragraph}/translations",
+    response_model=dto.TelegramTranslationsOut,
+)
+async def translate_telegram_book_paragraph(
+    request: Request,
+    book_id: int,
+    paragraph: int,
+    payload: dto.TelegramTranslateIn,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Догружает и кэширует переводы предложений абзаца (построчно)."""
+    _require_bot_token(request)
+    user_name = await telegram.get_user_name_by_telegram_id(
+        db, payload.telegram_user_id
+    )
+    if not user_name:
+        raise HTTPException(status_code=403, detail="Telegram not linked")
+
+    book = await books.get_book(db, book_id, user_name)
+    if book is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+
+    sentences = await books.get_paragraph(
+        db, id_book=book_id, id_paragraph=paragraph, user_name=user_name
+    )
+    if not sentences:
+        return dto.TelegramTranslationsOut()
+
+    lang = settings.TRANSLATION_TARGET_LANG
+    cached = await sentence_cache.get_cached_translations(db, sentences, lang)
+    missing = [s for s in sentences if s.id_sentence not in cached]
+
+    if missing:
+        try:
+            result = await translate_sentences(
+                [s.sentence for s in missing], target_lang=lang
+            )
+        except TranslationError as exc:
+            log.warning("translation failed: %s", exc)
+            raise HTTPException(
+                status_code=503, detail=f"Translation unavailable: {exc}"
+            ) from exc
+
+        saved = await sentence_cache.save_translations(
+            db,
+            missing,
+            result.translations,
+            lang=lang,
+            provider=result.provider,
+            model=result.model,
+        )
+        cached.update(saved)
+
+    return dto.TelegramTranslationsOut(
+        translations={
+            s.id_sentence: cached[s.id_sentence]
+            for s in sentences
+            if s.id_sentence in cached
+        }
+    )
+
+
+@app.post("/api/telegram/sentence/audio")
+async def telegram_sentence_audio(
+    request: Request,
+    payload: dto.TelegramSentenceAudioIn,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Озвучка одного предложения с кэшем mp3 в базе."""
+    _require_bot_token(request)
+    user_name = await telegram.get_user_name_by_telegram_id(
+        db, payload.telegram_user_id
+    )
+    if not user_name:
+        raise HTTPException(status_code=403, detail="Telegram not linked")
+
+    sentence = await books.get_sentence(db, payload.sentence_id, user_name)
+    if sentence is None:
+        raise HTTPException(status_code=404, detail="Sentence not found")
+
+    lang = (payload.lang or "en").strip()
+    if not re.fullmatch(r"[A-Za-z]{2}(-[A-Za-z]{2,})?", lang):
+        raise HTTPException(status_code=400, detail="Unsupported language")
+
+    source_hash = sentence_cache.text_hash(sentence.sentence)
+    cached_audio = await sentence_cache.get_cached_audio(
+        db, sentence.id_sentence, lang, source_hash
+    )
+    if cached_audio is not None:
+        return Response(
+            content=cached_audio.content,
+            media_type=cached_audio.content_type,
+            headers={"X-TTS-Cache": "hit"},
+        )
+
+    def _make_tts() -> bytes:
+        tts = gtts.gTTS(text=sentence.sentence, lang=lang)
+        buffer = BytesIO()
+        tts.write_to_fp(buffer)
+        return buffer.getvalue()
+
+    try:
+        audio = await anyio.to_thread.run_sync(_make_tts)
+    except Exception as exc:  # noqa: BLE001 - внешний сервис
+        log.warning("tts failed: %s", exc)
+        raise HTTPException(status_code=502, detail=f"TTS error: {exc}") from exc
+
+    await sentence_cache.save_audio(
+        db,
+        sentence.id_sentence,
+        lang=lang,
+        source_hash=source_hash,
+        content=audio,
+        content_type="audio/mpeg",
+    )
+    return Response(
+        content=audio,
+        media_type="audio/mpeg",
+        headers={"X-TTS-Cache": "miss"},
+    )
+
+
+@app.post("/api/telegram/book/position")
+async def save_telegram_book_position(
+    request: Request,
+    payload: dto.TelegramPositionIn,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Сохраняет позицию чтения из бота (общий прогресс с сайтом)."""
+    _require_bot_token(request)
+    user_name = await telegram.get_user_name_by_telegram_id(
+        db, payload.telegram_user_id
+    )
+    if not user_name:
+        raise HTTPException(status_code=403, detail="Telegram not linked")
+
+    book = await books.get_book(db, payload.book_id, user_name)
+    if book is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+
+    await books.save_book_position(
+        db,
+        id_book=payload.book_id,
+        new_current_paragraph=payload.paragraph,
+        user_name=user_name,
+    )
+    return {"status": "ok"}
+
+
+@app.post("/api/telegram/tts")
+async def telegram_text_to_speech(
+    request: Request,
+    payload: TTSIn,
+):
+    """Озвучка текста для бота (доступ по общему секрету)."""
+    _require_bot_token(request)
+
+    text = (payload.text or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Text is empty")
+
+    try:
+
+        def _make_tts():
+            tts = gtts.gTTS(text=text, lang=payload.lang or "en")
+            buf = BytesIO()
+            tts.write_to_fp(buf)
+            buf.seek(0)
+            return buf
+
+        buf = await anyio.to_thread.run_sync(_make_tts)
+        return StreamingResponse(buf, media_type="audio/mpeg")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"TTS error: {e}")
 
 
 if __name__ == "__main__":

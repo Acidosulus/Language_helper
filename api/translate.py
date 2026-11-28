@@ -1,0 +1,211 @@
+"""Перевод предложений через DeepSeek (OpenAI-совместимый API).
+
+Основной режим — перевести весь абзац одним запросом и получить массив
+переводов той же длины (контекст улучшает качество). Если модель вернула
+массив другой длины или пустые строки, включается fallback: предложения
+переводятся по одному.
+"""
+
+import asyncio
+import json
+import logging
+import re
+from dataclasses import dataclass
+from typing import Sequence
+
+import httpx
+
+from settings import Settings
+
+log = logging.getLogger(__name__)
+
+settings = Settings()
+
+# Один и тот же системный промпт на каждом запросе — DeepSeek кэширует
+# префикс и берёт за него цену cache hit.
+_SYSTEM_PROMPT = (
+    "You are a professional literary translator. "
+    "Translate every sentence from English to Russian. "
+    "Keep the same order and the same number of sentences. "
+    "Translate faithfully but naturally, as a published book would read. "
+    "Do not add explanations, notes, transliteration or alternatives. "
+    "Reply with strict JSON only: {\"translations\": [\"...\", \"...\"]} "
+    "where the array length equals the number of input sentences."
+)
+
+_MAX_PARALLEL_SENTENCES = 4
+
+
+class TranslationError(RuntimeError):
+    """Перевод недоступен (нет ключа, сеть, ошибка API)."""
+
+
+@dataclass
+class TranslationResult:
+    translations: list[str]
+    provider: str
+    model: str
+
+
+def _output_token_budget(chars: int) -> int:
+    """Лимит на ответ.
+
+    deepseek-flash — reasoning-модель: кроме перевода модель тратит токены
+    на рассуждение, поэтому бюджет заметно больше длины самого перевода.
+    """
+    budget = int(chars * 1.2) + 2048
+    return max(1024, min(budget, 60_000))
+
+
+def _strip_code_fence(text: str) -> str:
+    text = text.strip()
+    if not text.startswith("```"):
+        return text
+    text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
+    return re.sub(r"\s*```$", "", text).strip()
+
+
+def _extract_translations(payload: str, expected: int) -> list[str] | None:
+    try:
+        data = json.loads(_strip_code_fence(payload))
+    except (ValueError, TypeError):
+        return None
+
+    items = data.get("translations") if isinstance(data, dict) else data
+    if not isinstance(items, list) or len(items) != expected:
+        return None
+    if not all(isinstance(item, str) and item.strip() for item in items):
+        return None
+    return [item.strip() for item in items]
+
+
+async def _chat(
+    client: httpx.AsyncClient, messages: list[dict], max_tokens: int
+) -> str:
+    response = await client.post(
+        f"{settings.DEEPSEEK_BASE_URL.rstrip('/')}/chat/completions",
+        headers={
+            "Authorization": f"Bearer {settings.DEEPSEEK_API_KEY}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "model": settings.DEEPSEEK_MODEL,
+            "messages": messages,
+            "temperature": 0.2,
+            "max_tokens": max_tokens,
+            # Меньше рассуждений — дешевле и быстрее; качество перевода
+            # от уровня усилия почти не страдает.
+            "reasoning_effort": "low",
+            "response_format": {"type": "json_object"},
+        },
+    )
+    if response.status_code >= 400:
+        raise TranslationError(
+            f"DeepSeek HTTP {response.status_code}: {response.text[:300]}"
+        )
+    data = response.json()
+    try:
+        return data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise TranslationError(f"Unexpected DeepSeek response: {data}") from exc
+
+
+async def _translate_as_paragraph(
+    client: httpx.AsyncClient, sentences: Sequence[str]
+) -> list[str] | None:
+    chars = sum(len(sentence) for sentence in sentences)
+    payload = json.dumps(
+        {"sentences": list(sentences)}, ensure_ascii=False
+    )
+    messages = [
+        {"role": "system", "content": _SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": (
+                "Translate the sentences below. "
+                f"Return exactly {len(sentences)} translations.\n\n{payload}"
+            ),
+        },
+    ]
+    try:
+        raw = await _chat(client, messages, _output_token_budget(chars))
+    except TranslationError:
+        raise
+    return _extract_translations(raw, len(sentences))
+
+
+async def _translate_single(
+    client: httpx.AsyncClient, sentence: str
+) -> str:
+    payload = json.dumps({"sentences": [sentence]}, ensure_ascii=False)
+    messages = [
+        {"role": "system", "content": _SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": (
+                "Translate the sentence below. "
+                "Return exactly 1 translation.\n\n" + payload
+            ),
+        },
+    ]
+    raw = await _chat(
+        client, messages, _output_token_budget(len(sentence))
+    )
+    parsed = _extract_translations(raw, 1)
+    if not parsed:
+        raise TranslationError("Model returned no translation")
+    return parsed[0]
+
+
+async def translate_sentences(
+    sentences: Sequence[str], *, target_lang: str | None = None
+) -> TranslationResult:
+    """Переводит предложения абзаца, сохраняя порядок и количество.
+
+    :raises TranslationError: если перевод невозможен вообще.
+    """
+    lang = target_lang or settings.TRANSLATION_TARGET_LANG
+    if lang != "ru":
+        raise TranslationError(f"Unsupported target language: {lang}")
+
+    cleaned = [sentence.strip() for sentence in sentences]
+    if not cleaned:
+        return TranslationResult([], "deepseek", settings.DEEPSEEK_MODEL)
+    if not settings.DEEPSEEK_API_KEY:
+        raise TranslationError("DEEPSEEK_API_KEY is not set")
+
+    model = settings.DEEPSEEK_MODEL
+    async with httpx.AsyncClient(
+        timeout=settings.TRANSLATION_TIMEOUT_SECONDS
+    ) as client:
+        if len(cleaned) == 1:
+            return TranslationResult(
+                [await _translate_single(client, cleaned[0])],
+                "deepseek",
+                model,
+            )
+
+        try:
+            paragraph = await _translate_as_paragraph(client, cleaned)
+        except TranslationError:
+            raise
+        if paragraph is not None:
+            return TranslationResult(paragraph, "deepseek", model)
+
+        # Fallback: количество/содержимое не совпало — переводим по одному.
+        log.warning(
+            "DeepSeek returned %s translations for %s sentences; "
+            "falling back to per-sentence translation",
+            "unexpected",
+            len(cleaned),
+        )
+        semaphore = asyncio.Semaphore(_MAX_PARALLEL_SENTENCES)
+
+        async def translate_one(sentence: str) -> str:
+            async with semaphore:
+                return await _translate_single(client, sentence)
+
+        results = await asyncio.gather(
+            *(translate_one(sentence) for sentence in cleaned)
+        )
+        return TranslationResult(list(results), "deepseek", model)

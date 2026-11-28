@@ -34,3 +34,8 @@ yarn-error.log*
 
 # TLS certificates (private keys must never be committed)
 deployment/certs/
+
+# Deployment env files (DB creds, bot tokens). Templates are committed:
+# deployment/.env.dev.example, deployment/.env.remote.example
+deployment/.env.dev
+deployment/.env.remote

@@ -212,6 +212,104 @@ class RowTile(Base):
     user_id: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
+class TelegramLink(Base):
+    """Связка аккаунта на сайте с аккаунтом Telegram (1:1)."""
+
+    __tablename__ = "telegram_links"
+
+    telegram_user_id: Mapped[int] = mapped_column(
+        BigInteger, primary_key=True, autoincrement=False
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+    )
+    username: Mapped[Optional[str]] = mapped_column(Text)
+    first_name: Mapped[Optional[str]] = mapped_column(Text)
+    last_name: Mapped[Optional[str]] = mapped_column(Text)
+    linked_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, server_default=func.now()
+    )
+    last_seen_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP)
+
+    user: Mapped["User"] = relationship(lazy="selectin")
+
+    def __repr__(self):
+        return (
+            f"<TelegramLink(tg_id={self.telegram_user_id}, "
+            f"user_id={self.user_id})>"
+        )
+
+
+class TelegramLinkCode(Base):
+    """Одноразовый код привязки Telegram, выдаваемый на сайте."""
+
+    __tablename__ = "telegram_link_codes"
+
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, server_default=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
+    used_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP)
+
+    def __repr__(self):
+        return f"<TelegramLinkCode(code='{self.code}', user_id={self.user_id})>"
+
+
+class SentenceTranslation(Base):
+    """Кэш перевода предложения. Ключ — предложение + язык."""
+
+    __tablename__ = "sentence_translations"
+
+    sentence_id: Mapped[int] = mapped_column(
+        ForeignKey("sentences.id_sentence", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    lang: Mapped[str] = mapped_column(String(16), primary_key=True)
+    # Хэш исходного текста: если предложение отредактировали, перевод устарел.
+    source_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    provider: Mapped[Optional[str]] = mapped_column(Text)
+    model: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, server_default=func.now()
+    )
+
+    def __repr__(self):
+        return (
+            f"<SentenceTranslation(sentence_id={self.sentence_id}, "
+            f"lang={self.lang!r})>"
+        )
+
+
+class SentenceAudio(Base):
+    """Кэш озвучки предложения (mp3), чтобы не звать gTTS на каждый тап."""
+
+    __tablename__ = "sentence_audio"
+
+    sentence_id: Mapped[int] = mapped_column(
+        ForeignKey("sentences.id_sentence", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    lang: Mapped[str] = mapped_column(String(16), primary_key=True)
+    source_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    content_type: Mapped[str] = mapped_column(Text, nullable=False)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, server_default=func.now()
+    )
+
+    def __repr__(self):
+        return f"<SentenceAudio(sentence_id={self.sentence_id}, lang={self.lang!r})>"
+
+
 class UserIcon(Base):
     __tablename__ = "user_icons"
 

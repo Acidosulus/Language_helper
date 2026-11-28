@@ -22,6 +22,7 @@ import SyllableForm from './components/SyllableForm';
 import LearnSyllables from './components/LearnSyllables';
 import BooksList from './components/BooksList';
 import BookReader from './components/BookReader';
+import AccountSettings from './components/AccountSettings';
 
 // Create auth context
 export const AuthContext = createContext();
@@ -140,6 +141,7 @@ function App() {
               {user ? (
                 <>
                   <span>{user.username}!</span>
+                  <Link to="/settings" className="nav-link">Настройки</Link>
                   <button onClick={logout} className="nav-button">Logout</button>
                 </>
               ) : (
@@ -207,6 +209,10 @@ function App() {
               <Route
                 path="/books/:id_book/read"
                 element={user ? <BookReader /> : <Navigate to="/login" />}
+              />
+              <Route
+                path="/settings"
+                element={user ? <AccountSettings /> : <Navigate to="/login" />}
               />
             </Routes>
           </main>

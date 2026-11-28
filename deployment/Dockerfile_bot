@@ -1,0 +1,31 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app/bot
+
+COPY bot/pyproject.toml /app/bot/pyproject.toml
+
+RUN python -m pip install --upgrade pip \
+    && python - <<'PY'
+import sys, subprocess
+try:
+    import tomllib
+except ModuleNotFoundError:
+    subprocess.check_call([sys.executable, '-m', 'pip', 'install', 'tomli'])
+    import tomli as tomllib
+
+with open('pyproject.toml', 'rb') as f:
+    data = tomllib.load(f)
+deps = data.get('project', {}).get('dependencies', [])
+if not deps:
+    raise SystemExit('No [project].dependencies found in pyproject.toml')
+subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--no-cache-dir', *deps])
+PY
+
+COPY bot/ /app/bot/
+
+CMD ["python", "main.py"]

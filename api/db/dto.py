@@ -161,5 +161,90 @@ class RowTileOrderIn(BaseModel):
     tile_id: int
     tile_index: int
 
+
 class SyllableId(BaseModel):
     syllable_id: int
+
+
+# ----- Telegram integration DTOs -----
+class TelegramLinkCodeOut(BaseModel):
+    code: str
+    deep_link: Optional[str] = None
+    expires_at: datetime
+
+
+class TelegramLinkStatusOut(BaseModel):
+    linked: bool
+    telegram_username: Optional[str] = None
+    telegram_first_name: Optional[str] = None
+    linked_at: Optional[datetime] = None
+
+
+class TelegramConfirmIn(BaseModel):
+    code: str
+    telegram_user_id: int
+    username: Optional[str] = None
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+
+
+class TelegramConfirmOut(BaseModel):
+    status: str
+    user_name: Optional[str] = None
+
+
+class TelegramUnlinkIn(BaseModel):
+    telegram_user_id: int
+
+
+class TelegramContextOut(BaseModel):
+    linked: bool
+    user_name: Optional[str] = None
+    books: list[BookWithStatsDTO] = Field(default_factory=list)
+
+
+class TelegramStudyWord(BaseModel):
+    """Компактное слово на изучении для бота (без примеров)."""
+
+    word: str
+    transcription: Optional[str] = None
+    translations: Optional[str] = None
+
+
+class TelegramSentenceOut(BaseModel):
+    """Одно предложение абзаца: текст, кэшированный перевод и слова."""
+
+    id: int
+    text: str
+    translation: Optional[str] = None
+    study_words: list[TelegramStudyWord] = Field(default_factory=list)
+
+
+class TelegramParagraphOut(BaseModel):
+    book_id: int
+    book_name: str
+    paragraph: int
+    min_paragraph: Optional[int] = None
+    max_paragraph: Optional[int] = None
+    current_paragraph: Optional[int] = None
+    sentences: list[TelegramSentenceOut] = Field(default_factory=list)
+
+
+class TelegramTranslateIn(BaseModel):
+    telegram_user_id: int
+
+
+class TelegramTranslationsOut(BaseModel):
+    translations: dict[int, str] = Field(default_factory=dict)
+
+
+class TelegramSentenceAudioIn(BaseModel):
+    telegram_user_id: int
+    sentence_id: int
+    lang: str = "en"
+
+
+class TelegramPositionIn(BaseModel):
+    telegram_user_id: int
+    book_id: int
+    paragraph: int

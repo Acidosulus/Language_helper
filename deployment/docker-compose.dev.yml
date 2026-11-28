@@ -42,11 +42,30 @@ services:
       DATABASE_USER: ${DB_USER}
       DATABASE_PASSWORD: ${DB_PASSWORD}
       DATABASE_NAME: ${DB_NAME}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME}
+      BOT_API_TOKEN: ${BOT_API_TOKEN}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
     ports:
       - "${DEV_API_PORT}:8000"
     depends_on:
       db:
         condition: service_healthy
+    networks:
+      - lang-helper-dev-net
+
+  bot:
+    image: language-helper-bot:latest
+    container_name: lang-helper-dev-bot
+    restart: unless-stopped
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+      BOT_API_TOKEN: ${BOT_API_TOKEN}
+      API_BASE_URL: http://api:8000
+      # Optional proxy for api.telegram.org (e.g. http://user:pass@host:4067).
+      TELEGRAM_PROXY: ${TELEGRAM_PROXY:-}
+    depends_on:
+      - api
     networks:
       - lang-helper-dev-net
 
