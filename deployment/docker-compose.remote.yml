@@ -48,6 +48,7 @@ services:
       BOT_API_TOKEN: ${BOT_API_TOKEN}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
+      STRUCTURE_MODELS: ${STRUCTURE_MODELS:-en_core_web_sm,en_core_web_md}
     ports:
       - "${API_PORT}:8000"
     depends_on:

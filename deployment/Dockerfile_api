@@ -40,6 +40,11 @@ if not deps:
 subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--no-cache-dir', *deps])
 PY
 
+# spaCy models for sentence structure (default and higher-quality).
+# Model names must match STRUCTURE_MODELS in deployment .env files.
+RUN python -m spacy download en_core_web_sm \
+    && python -m spacy download en_core_web_md
+
 # Copy the rest of the API source
 COPY api/ /app/api/
 

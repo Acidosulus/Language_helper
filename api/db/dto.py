@@ -228,6 +228,46 @@ class TelegramParagraphOut(BaseModel):
     max_paragraph: Optional[int] = None
     current_paragraph: Optional[int] = None
     sentences: list[TelegramSentenceOut] = Field(default_factory=list)
+    # Пользовательские настройки разбора (если не заданы — значения по умолчанию).
+    structure_model: Optional[str] = None
+    structure_display: Optional[str] = None
+
+
+class StructureSettingsIn(BaseModel):
+    model: Optional[str] = None
+    display: Optional[str] = None
+
+
+class StructureDisplayOut(BaseModel):
+    id: str
+    label: str
+    web: bool
+    telegram: bool
+
+
+class StructureSettingsOut(BaseModel):
+    model: Optional[str] = None
+    display: Optional[str] = None
+    default_model: Optional[str] = None
+    default_display: str = "emoji"
+    models: list[str] = Field(default_factory=list)
+    displays: list[StructureDisplayOut] = Field(default_factory=list)
+
+
+class StructurePreviewIn(BaseModel):
+    text: str
+    model: Optional[str] = None
+
+
+class TelegramStructuresIn(BaseModel):
+    telegram_user_id: int
+    model: Optional[str] = None
+
+
+class TelegramStructuresOut(BaseModel):
+    model: str
+    display: str
+    structures: dict[int, dict] = Field(default_factory=dict)
 
 
 class TelegramTranslateIn(BaseModel):

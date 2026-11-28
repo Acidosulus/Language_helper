@@ -335,3 +335,26 @@ wsl -e bash -lc "bash -n /mnt/i/Language_helper/api/entrypoint.sh"
 - Эндпоинты: `GET .../paragraph/{n}` (только кэшированные переводы),
   `POST .../paragraph/{n}/translations` (догрузка), `POST
   /api/telegram/sentence/audio` (mp3 с кэшем).
+
+## 13. Разбор структуры предложения (spaCy) и rich messages
+
+- Разбор — только `api/structure.py`, локально spaCy (`en_core_web_sm` /
+  `en_core_web_md`), без LLM и без отдельного сервера. Модели ставятся в
+  `Dockerfile_api`, список — `STRUCTURE_MODELS`.
+- В БД разбор **не кэшируется** (на этапе гипотезы): считается на CPU при
+  каждом запросе `/api/telegram/book/{id}/paragraph/{n}/structures`.
+- Настройки пользователя — таблица `user_preferences`
+  (`structure_model`, `structure_display`), миграция `e6f1a2b3c4d5`.
+  Менять их можно на сайте: «Настройки аккаунта → Разбор предложений».
+- Режимы: `off`, `colors` (только браузер: настоящие цвета), `emoji`,
+  `labels`, `tree`, `table`. В Telegram цвета текста нет, поэтому `colors`
+  рисуется эмодзи-метками.
+- Чтение в боте переведено на **rich messages**
+  (`aiogram.types.InputRichMessage`, `Bot.send_rich_message`,
+  `edit_message_text(rich_message=...)`): `<tg-spoiler>`, `<sup>`, `<mark>`,
+  `<table>`, `<pre>`, `<blockquote expandable>`.
+- Разбор по предложению догружается фоновой задачей и вставляется через
+  `edit`; перевод и разбор перерисовываются централизованно в
+  `_apply_updates` под локом чата.
+- Фронтенд-рендер разбора — `frontend/src/components/SentenceStructure.js`,
+  цвета — CSS-классы/инлайн из `legend`.

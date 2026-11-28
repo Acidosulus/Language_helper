@@ -10,7 +10,6 @@
 """
 
 import asyncio
-import html
 import logging
 import re
 from dataclasses import dataclass, field
@@ -23,10 +22,20 @@ from aiogram.exceptions import (
     TelegramRetryAfter,
 )
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import BufferedInputFile, CallbackQuery, Message
+from aiogram.types import (
+    BufferedInputFile,
+    CallbackQuery,
+    InputRichMessage,
+    Message,
+    ReplyParameters,
+)
 
 from api_client import ApiClient, ApiError
-from formatting import build_header, build_sentence_message
+from formatting import (
+    build_explanation_html,
+    build_header,
+    build_sentence_html,
+)
 from keyboards import (
     back_to_books_keyboard,
     books_keyboard,
@@ -69,11 +78,17 @@ class ParagraphState:
     messages: list[tuple[int, int]] = field(default_factory=list)
     sentence_data: dict[int, dict[str, Any]] = field(default_factory=dict)
     translations: dict[int, str] = field(default_factory=dict)
+    structures: dict[int, dict[str, Any]] = field(default_factory=dict)
+    rendered: dict[int, str] = field(default_factory=dict)
+    display: str = "off"
+    model: Optional[str] = None
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 _paragraphs: dict[int, ParagraphState] = {}
 _state_tokens: dict[int, int] = {}
 _translation_tasks: dict[int, asyncio.Task] = {}
+_structure_tasks: dict[int, asyncio.Task] = {}
 
 
 def _not_linked_text() -> str:
@@ -363,8 +378,57 @@ async def handle_tts(callback: CallbackQuery, api: ApiClient) -> None:
 
 
 @router.callback_query(F.data.startswith("e:"))
+async def _send_rich(
+    message: Message,
+    html_text: str,
+    *,
+    reply_markup: Any = None,
+    reply_parameters: Optional[ReplyParameters] = None,
+) -> Optional[Message]:
+    rich = InputRichMessage(html=html_text)
+    for _ in range(3):
+        try:
+            return await message.bot.send_rich_message(
+                chat_id=message.chat.id,
+                rich_message=rich,
+                reply_markup=reply_markup,
+                reply_parameters=reply_parameters,
+            )
+        except TelegramRetryAfter as exc:
+            log.warning("Telegram flood limit, retry in %s s", exc.retry_after)
+            await asyncio.sleep(exc.retry_after)
+        except TelegramForbiddenError:
+            return None
+        except TelegramBadRequest as exc:
+            log.warning("send_rich failed: %s", exc)
+            return None
+    return None
+
+
+async def _edit_rich(
+    bot: Any,
+    chat_id: int,
+    message_id: int,
+    html_text: str,
+    reply_markup: Any = None,
+) -> None:
+    try:
+        await bot.edit_message_text(
+            chat_id=chat_id,
+            message_id=message_id,
+            rich_message=InputRichMessage(html=html_text),
+            reply_markup=reply_markup,
+        )
+    except TelegramRetryAfter as exc:
+        await asyncio.sleep(exc.retry_after)
+    except TelegramBadRequest as exc:
+        log.debug("edit_rich failed: %s", exc)
+    except Exception as exc:  # noqa: BLE001 - сообщение могли удалить
+        log.debug("edit_rich crashed: %s", exc)
+
+
 async def handle_explain(callback: CallbackQuery, api: ApiClient) -> None:
-    """LLM-разбор выбранного предложения."""
+    """LLM-объяснение выбранного предложения (rich-сообщение)."""
     await callback.answer("Анализирую предложение…")
     if callback.message is None:
         return
@@ -382,18 +446,52 @@ async def handle_explain(callback: CallbackQuery, api: ApiClient) -> None:
         await callback.message.answer("Не удалось получить разбор предложения.")
         return
 
-    text = html.escape((explanation or "").strip())
-    if not text:
+    if not (explanation or "").strip():
         await callback.message.answer("Разбор пустой, попробуйте позже.")
         return
-    if len(text) > 3600:
-        text = text[:3599].rstrip() + "…"
-    body = f"<b>Разбор предложения</b>\n<blockquote expandable>{text}</blockquote>"
-    try:
-        await callback.message.reply(body)
-    except Exception as exc:  # noqa: BLE001 - исходное сообщение могли удалить
-        log.debug("reply failed: %s", exc)
-        await callback.message.answer(body)
+
+    body = build_explanation_html(explanation)
+    sent = await _send_rich(
+        callback.message,
+        body,
+        reply_parameters=ReplyParameters(
+            message_id=callback.message.message_id,
+            allow_sending_without_reply=True,
+        ),
+    )
+    if sent is None:
+        await _send_rich(callback.message, body)
+
+
+async def _apply_updates(bot: Any, chat_id: int, token: int) -> None:
+    """Перерисовывает сообщения с учётом переводов и разбора."""
+    state = _paragraphs.get(chat_id)
+    if state is None or state.token != token:
+        return
+    async with state.lock:
+        if _paragraphs.get(chat_id) is not state or state.token != token:
+            return
+        for sentence_id, message_id in list(state.messages):
+            sentence = state.sentence_data.get(sentence_id)
+            if sentence is None:
+                continue
+            html_text = build_sentence_html(
+                sentence,
+                state.translations.get(sentence_id),
+                state.structures.get(sentence_id),
+                state.display,
+            )
+            if state.rendered.get(sentence_id) == html_text:
+                continue
+            state.rendered[sentence_id] = html_text
+            await _edit_rich(
+                bot,
+                chat_id,
+                message_id,
+                html_text,
+                sentence_keyboard(sentence_id),
+            )
+            await asyncio.sleep(0.03)
 
 
 async def _show_paragraph(
@@ -407,9 +505,12 @@ async def _show_paragraph(
     token = _state_tokens.get(chat_id, 0) + 1
     _state_tokens[chat_id] = token
 
-    pending = _translation_tasks.pop(chat_id, None)
-    if pending is not None:
-        pending.cancel()
+    for task in (
+        _translation_tasks.pop(chat_id, None),
+        _structure_tasks.pop(chat_id, None),
+    ):
+        if task is not None:
+            task.cancel()
 
     previous = _paragraphs.pop(chat_id, None)
     old_ids: list[int] = []
@@ -434,7 +535,14 @@ async def _show_paragraph(
 
     await _delete_messages(message.bot, chat_id, old_ids)
 
-    state = ParagraphState(book_id=book_id, paragraph=paragraph, token=token)
+    display = data.get("structure_display") or "off"
+    state = ParagraphState(
+        book_id=book_id,
+        paragraph=paragraph,
+        token=token,
+        display=display,
+        model=data.get("structure_model"),
+    )
 
     header = await _send(
         message,
@@ -457,13 +565,15 @@ async def _show_paragraph(
         else:
             missing_translation = True
 
-        sent = await _send(
+        html_text = build_sentence_html(sentence, translation, None, display)
+        sent = await _send_rich(
             message,
-            build_sentence_message(sentence, translation),
+            html_text,
             reply_markup=sentence_keyboard(sentence_id),
         )
         if sent is not None:
             state.messages.append((sentence_id, sent.message_id))
+            state.rendered[sentence_id] = html_text
 
     nav = await _send(
         message,
@@ -487,12 +597,16 @@ async def _show_paragraph(
         _translation_tasks[chat_id] = asyncio.create_task(
             _fill_translations(message.bot, api, tg_id, chat_id, token)
         )
+    if display != "off" and state.model and state.messages:
+        _structure_tasks[chat_id] = asyncio.create_task(
+            _fill_structures(message.bot, api, tg_id, chat_id, token)
+        )
 
 
 async def _fill_translations(
     bot: Any, api: ApiClient, tg_id: int, chat_id: int, token: int
 ) -> None:
-    """Догружает перевод абзаца и аккуратно дописывает его через edit."""
+    """Догружает перевод абзаца и обновляет сообщения через edit."""
     state = _paragraphs.get(chat_id)
     if state is None or state.token != token:
         return
@@ -501,44 +615,52 @@ async def _fill_translations(
         translations = await api.translate_paragraph(
             tg_id, state.book_id, state.paragraph
         )
-    except ApiError as exc:
-        log.warning("translate failed: %s", exc)
-        _translation_tasks.pop(chat_id, None)
-        return
     except asyncio.CancelledError:
         raise
     except Exception as exc:  # noqa: BLE001 - фоновая задача не должна падать
-        log.warning("translate crashed: %s", exc)
+        log.warning("translate failed: %s", exc)
         _translation_tasks.pop(chat_id, None)
         return
 
-    for sentence_id, message_id in list(state.messages):
-        if _paragraphs.get(chat_id) is not state or state.token != token:
-            return
-        translation = translations.get(sentence_id)
-        if not translation or state.translations.get(sentence_id) == translation:
-            continue
-        sentence = state.sentence_data.get(sentence_id)
-        if sentence is None:
-            continue
-        state.translations[sentence_id] = translation
-        try:
-            await bot.edit_message_text(
-                chat_id=chat_id,
-                message_id=message_id,
-                text=build_sentence_message(sentence, translation),
-                reply_markup=sentence_keyboard(sentence_id),
-            )
-        except TelegramRetryAfter as exc:
-            await asyncio.sleep(exc.retry_after)
-        except TelegramBadRequest as exc:
-            log.debug("edit failed: %s", exc)
-        except Exception as exc:  # noqa: BLE001 - сообщение могли удалить
-            log.debug("edit crashed: %s", exc)
-        await asyncio.sleep(0.05)
+    if _paragraphs.get(chat_id) is not state or state.token != token:
+        return
+    state.translations.update(translations)
+    await _apply_updates(bot, chat_id, token)
+    _translation_tasks.pop(chat_id, None)
 
-    if _paragraphs.get(chat_id) is state:
-        _translation_tasks.pop(chat_id, None)
+
+async def _fill_structures(
+    bot: Any, api: ApiClient, tg_id: int, chat_id: int, token: int
+) -> None:
+    """Считает синтаксический разбор и дописывает его через edit."""
+    state = _paragraphs.get(chat_id)
+    if state is None or state.token != token:
+        return
+
+    try:
+        payload = await api.structures(
+            tg_id, state.book_id, state.paragraph, state.model
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - фоновая задача не должна падать
+        log.warning("structure failed: %s", exc)
+        _structure_tasks.pop(chat_id, None)
+        return
+
+    if _paragraphs.get(chat_id) is not state or state.token != token:
+        return
+    structures = {
+        int(key): value
+        for key, value in (payload.get("structures") or {}).items()
+    }
+    state.structures.update(structures)
+    if payload.get("model"):
+        state.model = payload["model"]
+    if payload.get("display"):
+        state.display = payload["display"]
+    await _apply_updates(bot, chat_id, token)
+    _structure_tasks.pop(chat_id, None)
 
 
 @router.message(F.text, F.text.regexp(_LINK_CODE_RE))

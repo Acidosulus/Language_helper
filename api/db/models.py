@@ -335,6 +335,27 @@ class SentenceAudio(Base):
         return f"<SentenceAudio(sentence_id={self.sentence_id}, lang={self.lang!r})>"
 
 
+class UserPreference(Base):
+    """Пользовательские настройки разбора предложений."""
+
+    __tablename__ = "user_preferences"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"), primary_key=True
+    )
+    structure_model: Mapped[Optional[str]] = mapped_column(Text)
+    structure_display: Mapped[Optional[str]] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, server_default=func.now()
+    )
+
+    def __repr__(self):
+        return (
+            f"<UserPreference(user_id={self.user_id}, "
+            f"model={self.structure_model!r})"
+        )
+
+
 class UserIcon(Base):
     __tablename__ = "user_icons"
 

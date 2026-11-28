@@ -149,6 +149,23 @@ class ApiClient:
         )
         return (data or {}).get("explanation") or ""
 
+    async def structures(
+        self,
+        telegram_user_id: int,
+        book_id: int,
+        paragraph: int,
+        model: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Синтаксический разбор предложений абзаца (spaCy, без LLM)."""
+        payload: dict[str, Any] = {"telegram_user_id": telegram_user_id}
+        if model:
+            payload["model"] = model
+        return await self._request(
+            "POST",
+            f"/api/telegram/book/{book_id}/paragraph/{paragraph}/structures",
+            json=payload,
+        )
+
     async def tts(self, text: str, lang: str = "en") -> bytes:
         async with httpx.AsyncClient(timeout=60.0) as client:
             response = await client.post(

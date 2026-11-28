@@ -1163,6 +1163,69 @@ a:hover {
   text-decoration: none;
 }
 
+/* Sentence structure (syntax parse) */
+.structure-block {
+  margin: 0.5rem 0;
+}
+
+.structure-sentence {
+  font-size: 1.05rem;
+  line-height: 1.7;
+}
+
+.structure-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  font-size: 0.85rem;
+  opacity: 0.85;
+  margin-top: 0.25rem;
+}
+
+.structure-legend-item {
+  white-space: nowrap;
+}
+
+.structure-emoji {
+  font-size: 0.95em;
+}
+
+.structure-label {
+  font-size: 0.7em;
+  margin-left: 1px;
+  opacity: 0.8;
+}
+
+.structure-tree {
+  white-space: pre-wrap;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  overflow-x: auto;
+}
+
+.structure-table {
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  margin-top: 0.25rem;
+}
+
+.structure-table th,
+.structure-table td {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+}
+
+.structure-preview {
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+}
+
 @keyframes App-logo-spin {
   from {
     transform: rotate(0deg);

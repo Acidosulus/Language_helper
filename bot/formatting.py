@@ -1,38 +1,30 @@
-"""Формирование сообщений бота: заголовок, предложения, перевод.
+"""Формирование rich-сообщений бота.
 
-Чтение идёт по предложениям: каждое предложение — отдельное сообщение,
-внутри которого английский текст, скрытый перевод и слова на изучении.
-Заголовок абзаца отправляется отдельным первым сообщением.
+Чтение идёт по предложениям: каждое предложение — rich-сообщение, внутри
+которого английский текст (с разбором структуры), скрытый перевод, слова на
+изучении и кнопки. Разбор приходит позже и добавляется через edit.
 
-Telegram скрывает текст под ``<tg-spoiler>`` (parse_mode=HTML) и учитывает
-его в лимите сообщения, поэтому перевод при необходимости подрезается.
+Вывод разбора зависит от пользовательской настройки ``display``:
+
+- ``off`` — без разбора;
+- ``colors`` — в браузере настоящие цвета, в Telegram — эмодзи-метки;
+- ``emoji`` — цветные метки перед фрагментами;
+- ``labels`` — надстрочные сокращения ролей;
+- ``tree`` — дерево зависимостей в ``<pre>``;
+- ``table`` — таблица «роль → текст».
 """
 
 import html
-import re
-from typing import Any, Iterable, Optional
+from typing import Any, Optional
 
-MAX_MESSAGE_LENGTH = 3800
+ROLE_INLINE_MODES = {"emoji", "colors", "labels"}
 
 
 def _escape(text: str) -> str:
     return html.escape(text, quote=False)
 
 
-def _highlight(text: str, words: Iterable[str]) -> str:
-    """Выделяет слова на изучении жирным в уже экранированном тексте."""
-    patterns = sorted({_escape(w) for w in words if w}, key=len, reverse=True)
-    if not patterns:
-        return text
-    regex = re.compile(
-        r"(?<![\w'-])(" + "|".join(map(re.escape, patterns)) + r")(?![\w'-])",
-        re.IGNORECASE,
-    )
-    return regex.sub(lambda m: f"<b>{m.group(0)}</b>", text)
-
-
 def _format_int(value: int) -> str:
-    """12345 -> '12 345' (неразрывные пробелы не нужны, обычный норм)."""
     return f"{value:,}".replace(",", " ")
 
 
@@ -42,10 +34,7 @@ def build_header(
     min_paragraph: Optional[int] = None,
     max_paragraph: Optional[int] = None,
 ) -> str:
-    """Заголовок абзаца — отдельное сообщение перед предложениями.
-
-    Показывает позицию внутри книги: ``Абзац 4 778 из 8 547 · 56%``.
-    """
+    """Заголовок абзаца — отдельное (классическое) сообщение."""
     lines = [f"<b>{_escape(book_name)}</b>"]
     if (
         min_paragraph is not None
@@ -57,81 +46,169 @@ def build_header(
         if 1 <= index <= total:
             percent = max(1, round(index * 100 / total))
             lines.append(
-                f"Абзац {_format_int(index)} из {_format_int(total)} "
-                f"· {percent}%"
+                f"Абзац {_format_int(index)} из {_format_int(total)} · "
+                f"{percent}%"
             )
             return "\n".join(lines)
-
     lines.append(f"Абзац {_format_int(paragraph)}")
     return "\n".join(lines)
 
 
-def _words_block(study_words: list[dict[str, Any]]) -> str:
+def _highlight_escaped(escaped: str, words: list[str]) -> str:
+    """Жирный для слов на изучении в уже экранированном тексте."""
+    import re
+
+    patterns = sorted({_escape(w) for w in words if w}, key=len, reverse=True)
+    if not patterns:
+        return escaped
+    regex = re.compile(
+        r"(?<![\w'-])(" + "|".join(map(re.escape, patterns)) + r")(?![\w'-])",
+        re.IGNORECASE,
+    )
+    return regex.sub(lambda m: f"<b>{m.group(0)}</b>", escaped)
+
+
+def _study_word_texts(sentence: dict[str, Any]) -> list[str]:
+    return [
+        word.get("word") or ""
+        for word in (sentence.get("study_words") or [])
+    ]
+
+
+def _render_inline(
+    text: str, groups: list[dict[str, Any]], display: str, words: list[str]
+) -> str:
+    parts: list[str] = []
+    position = 0
+    for group in groups:
+        start = int(group.get("start") or 0)
+        end = int(group.get("end") or 0)
+        role = group.get("role")
+        if start < position or end <= start or not role:
+            continue
+        if start > position:
+            parts.append(
+                _highlight_escaped(_escape(text[position:start]), words)
+            )
+        chunk = _highlight_escaped(_escape(text[start:end]), words)
+        if display in ("emoji", "colors"):
+            parts.append(f"{group.get('emoji') or ''} {chunk}")
+        else:  # labels
+            short = _escape(group.get("short") or "")
+            parts.append(f"{chunk}<sup>{short}</sup>")
+        position = end
+    if position < len(text):
+        parts.append(_highlight_escaped(_escape(text[position:]), words))
+    return "".join(parts)
+
+
+def _plain_sentence(text: str, words: list[str]) -> str:
+    return _highlight_escaped(_escape(text), words)
+
+
+def _legend_block(structure: dict[str, Any]) -> str:
+    legend = structure.get("legend") or []
+    if not legend:
+        return ""
+    items = [
+        f"{_escape(item.get('emoji') or '')} {_escape(item.get('label') or '')}"
+        for item in legend
+    ]
+    return f"<p>{' · '.join(items)}</p>"
+
+
+def _tree_block(structure: dict[str, Any]) -> str:
+    tree = (structure.get("tree") or "").strip()
+    if not tree:
+        return ""
+    return f"<pre>{_escape(tree)}</pre>"
+
+
+def _table_block(structure: dict[str, Any]) -> str:
+    groups = structure.get("groups") or []
+    if not groups:
+        return ""
+    rows = [
+        "<tr><th>Роль</th><th>Текст</th></tr>",
+    ]
+    for group in groups:
+        rows.append(
+            "<tr>"
+            f"<td>{_escape(group.get('label') or '')}</td>"
+            f"<td>{_escape(group.get('text') or '')}</td>"
+            "</tr>"
+        )
+    return "<table>" + "".join(rows) + "</table>"
+
+
+def _translation_block(translation: Optional[str]) -> str:
+    text = (translation or "").strip()
+    if not text:
+        return ""
+    return f"<p><tg-spoiler>{_escape(text)}</tg-spoiler></p>"
+
+
+def _words_block(sentence: dict[str, Any]) -> str:
+    study_words = sentence.get("study_words") or []
     if not study_words:
         return ""
-    lines = ["<b>Слова на изучении:</b>"]
+    items: list[str] = []
     for word in study_words:
         name = _escape(word.get("word") or "")
         transcription = word.get("transcription")
-        # В БД перевод слова — многострочный словарный текст; в сообщение
-        # берём первую строку и ограничиваем длину.
         translation = (word.get("translations") or "").strip()
         translation = translation.splitlines()[0].strip() if translation else ""
         if len(translation) > 120:
             translation = translation[:119].rstrip() + "…"
-        line = f"• <b>{name}</b>"
+        line = f"<b>{name}</b>"
         if transcription:
             line += f" [{_escape(transcription)}]"
         if translation:
             line += f" — {_escape(translation)}"
-        lines.append(line)
-    return "\n".join(lines)
+        items.append(f"<li>{line}</li>")
+    return (
+        "<p><b>Слова на изучении:</b></p><ul>"
+        + "".join(items)
+        + "</ul>"
+    )
 
 
-def _translation_block(translation: str, budget: int) -> str:
-    """Скрытый перевод; режется под оставшийся лимит сообщения."""
-    if not translation:
-        return ""
-    escaped = _escape(translation.strip())
-    prefix = "<tg-spoiler>"
-    suffix = "</tg-spoiler>"
-    room = budget - len(prefix) - len(suffix)
-    if room < 40:
-        return ""
-    if len(escaped) > room:
-        escaped = escaped[: room - 1].rstrip() + "…"
-    return f"{prefix}{escaped}{suffix}"
-
-
-def build_sentence_message(
-    sentence: dict[str, Any], translation: Optional[str] = None
+def build_sentence_html(
+    sentence: dict[str, Any],
+    translation: Optional[str],
+    structure: Optional[dict[str, Any]],
+    display: Optional[str],
 ) -> str:
-    """HTML-сообщение одного предложения.
+    """Rich HTML одного предложения."""
+    text = sentence.get("text") or ""
+    words = _study_word_texts(sentence)
+    mode = display or "off"
+    groups = (structure or {}).get("groups") or []
 
-    ``sentence`` — элемент ответа API: ``text`` и ``study_words``.
-    """
-    study_words = sentence.get("study_words") or []
-    words = [word.get("word") for word in study_words]
-    body = _highlight(_escape(sentence.get("text") or ""), words)
+    if structure and mode in ROLE_INLINE_MODES and groups:
+        sentence_html = _render_inline(text, groups, mode, words)
+    else:
+        sentence_html = _plain_sentence(text, words)
 
-    blocks = [body]
-    used = len(body)
+    blocks = [f"<p>{sentence_html}</p>"]
+    blocks.append(_translation_block(translation))
+    blocks.append(_words_block(sentence))
 
-    if translation:
-        # Резервируем место под слова, чтобы они не потерялись из-за перевода.
-        reserve = min(600, len(_words_block(study_words)))
-        if len(words) == 0:
-            reserve = 0
-        block = _translation_block(
-            translation, MAX_MESSAGE_LENGTH - used - reserve - 2
-        )
-        if block:
-            blocks.append(block)
-            used += len(block) + 2
+    if structure and mode in ("emoji", "colors"):
+        blocks.append(_legend_block(structure))
+    elif structure and mode == "tree":
+        blocks.append(_tree_block(structure))
+    elif structure and mode == "table":
+        blocks.append(_table_block(structure))
 
-    words_block = _words_block(study_words)
-    if words_block and used + len(words_block) + 2 <= MAX_MESSAGE_LENGTH:
-        blocks.append(words_block)
+    return "".join(block for block in blocks if block)
 
-    return "\n\n".join(blocks)
 
+def build_explanation_html(explanation: str) -> str:
+    text = _escape((explanation or "").strip())
+    if not text:
+        return "<p>Разбор пустой.</p>"
+    return (
+        "<p><b>Разбор предложения</b></p>"
+        f"<blockquote expandable>{text}</blockquote>"
+    )

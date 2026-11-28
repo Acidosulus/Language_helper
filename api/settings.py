@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     TRANSLATION_TARGET_LANG: str = "ru"
     TRANSLATION_TIMEOUT_SECONDS: float = 120.0
 
+    # --- Sentence structure (spaCy) ---
+    # Comma-separated spaCy models installed in the image; the first is default.
+    STRUCTURE_MODELS: str = "en_core_web_sm,en_core_web_md"
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"

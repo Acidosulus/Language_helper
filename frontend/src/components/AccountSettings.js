@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../App';
+import SentenceStructure from './SentenceStructure';
 
 const POLL_INTERVAL_MS = 3000;
+const STRUCTURE_PREVIEW_TEXT =
+  'The old man looked at the sea because it was calm.';
 
 function AccountSettings() {
   const apiUrl = process.env.REACT_APP_API_URL;
@@ -15,6 +18,14 @@ function AccountSettings() {
   const [unlinking, setUnlinking] = useState(false);
   const [copied, setCopied] = useState(false);
   const pollRef = useRef(null);
+
+  const [structureSettings, setStructureSettings] = useState(null);
+  const [structureModel, setStructureModel] = useState('');
+  const [structureDisplay, setStructureDisplay] = useState('emoji');
+  const [structureSaving, setStructureSaving] = useState(false);
+  const [structureError, setStructureError] = useState('');
+  const [structureSaved, setStructureSaved] = useState(false);
+  const [previewStructure, setPreviewStructure] = useState(null);
 
   const fetchStatus = useCallback(async () => {
     try {
@@ -37,6 +48,84 @@ function AccountSettings() {
   useEffect(() => {
     fetchStatus();
   }, [fetchStatus]);
+
+  const loadStructureSettings = useCallback(async () => {
+    try {
+      const res = await fetch(`${apiUrl}/settings/structure`, {
+        credentials: 'include',
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setStructureSettings(data);
+      setStructureModel(data.model || data.default_model || '');
+      setStructureDisplay(data.display || data.default_display || 'emoji');
+    } catch (e) {
+      console.error('Failed to load structure settings', e);
+      setStructureError('Не удалось загрузить настройки разбора.');
+    }
+  }, [apiUrl]);
+
+  useEffect(() => {
+    loadStructureSettings();
+  }, [loadStructureSettings]);
+
+  useEffect(() => {
+    if (!structureModel) return undefined;
+    const controller = new AbortController();
+    fetch(`${apiUrl}/structure/preview`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: STRUCTURE_PREVIEW_TEXT,
+        model: structureModel,
+      }),
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then(setPreviewStructure)
+      .catch((e) => {
+        if (e.name !== 'AbortError') {
+          console.error('Structure preview failed', e);
+        }
+      });
+    return () => controller.abort();
+  }, [apiUrl, structureModel]);
+
+  const saveStructureSettings = async () => {
+    setStructureError('');
+    setStructureSaved(false);
+    setStructureSaving(true);
+    try {
+      const res = await fetch(`${apiUrl}/settings/structure`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: structureModel,
+          display: structureDisplay,
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.detail || `HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      setStructureSettings(data);
+      setStructureModel(data.model || structureModel);
+      setStructureDisplay(data.display || structureDisplay);
+      setStructureSaved(true);
+      setTimeout(() => setStructureSaved(false), 2000);
+    } catch (e) {
+      console.error('Failed to save structure settings', e);
+      setStructureError(e.message || 'Не удалось сохранить настройки.');
+    } finally {
+      setStructureSaving(false);
+    }
+  };
 
   // Пока показан код, опрашиваем статус: пользователь подтверждает его в боте.
   useEffect(() => {
@@ -216,6 +305,81 @@ function AccountSettings() {
               </div>
             )}
           </>
+        )}
+      </section>
+
+      <section className="settings-section">
+        <h3>Разбор предложений</h3>
+        <p className="settings-hint">
+          Бот и сайт могут подсказывать структуру английского предложения:
+          где подлежащее, сказуемое, дополнение и придаточное. Разбор
+          делается локально (spaCy), без внешних сервисов.
+        </p>
+
+        {structureError && <div className="error">{structureError}</div>}
+
+        {structureSettings ? (
+          <>
+            <p className="settings-row">
+              <span className="settings-label">Способ отображения</span>
+              <select
+                value={structureDisplay}
+                onChange={(e) => {
+                  setStructureDisplay(e.target.value);
+                  setStructureSaved(false);
+                }}
+              >
+                {structureSettings.displays.map((mode) => (
+                  <option key={mode.id} value={mode.id}>
+                    {mode.label}
+                    {mode.telegram ? '' : ' (только сайт)'}
+                  </option>
+                ))}
+              </select>
+            </p>
+            <p className="settings-row">
+              <span className="settings-label">Модель разбора</span>
+              <select
+                value={structureModel}
+                onChange={(e) => {
+                  setStructureModel(e.target.value);
+                  setStructureSaved(false);
+                }}
+              >
+                {structureSettings.models.map((model) => (
+                  <option key={model} value={model}>
+                    {model}
+                  </option>
+                ))}
+              </select>
+            </p>
+            <div className="settings-actions">
+              <button
+                type="button"
+                className="nav-button"
+                onClick={saveStructureSettings}
+                disabled={structureSaving}
+              >
+                {structureSaved
+                  ? 'Сохранено'
+                  : structureSaving
+                    ? 'Сохраняем…'
+                    : 'Сохранить настройки разбора'}
+              </button>
+            </div>
+
+            {previewStructure && (
+              <div className="structure-preview">
+                <p className="settings-hint">Пример:</p>
+                <SentenceStructure
+                  structure={previewStructure}
+                  display={structureDisplay}
+                />
+              </div>
+            )}
+          </>
+        ) : (
+          <p>Загрузка…</p>
         )}
       </section>
     </div>

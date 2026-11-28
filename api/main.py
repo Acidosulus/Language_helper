@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.exc import OperationalError, DBAPIError
 
-from db import syllables, books, phrases, models, dto, pages, telegram
+from db import syllables, books, phrases, models, dto, pages, telegram, users
+from db import preferences as user_preferences
 from db import translations as sentence_cache
 from pydantic import BaseModel
 from io import BytesIO
@@ -36,6 +37,7 @@ from translate import (
     explain_sentence,
     translate_sentences,
 )
+import structure as structure_service
 
 
 settings = Settings()
@@ -1035,6 +1037,24 @@ def _study_words_per_sentence(
     return by_sentence
 
 
+DEFAULT_STRUCTURE_DISPLAY = "emoji"
+
+
+def _resolve_structure_model(requested: Optional[str]) -> Optional[str]:
+    models = structure_service.available_models()
+    if not models:
+        return None
+    if requested in models:
+        return requested
+    return models[0]
+
+
+def _resolve_structure_display(requested: Optional[str]) -> str:
+    if requested in structure_service.DISPLAY_IDS:
+        return requested
+    return DEFAULT_STRUCTURE_DISPLAY
+
+
 def _require_bot_token(request: Request) -> None:
     """Проверяет общий секрет, которым сервис бота вызывает внутренние ручки."""
     expected = settings.BOT_API_TOKEN
@@ -1160,6 +1180,70 @@ async def get_telegram_context(
 
 
 @app.get(
+    "/api/settings/structure", response_model=dto.StructureSettingsOut
+)
+async def get_structure_settings(
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Текущие настройки разбора для сайта и бота."""
+    prefs = await user_preferences.get_preferences(db, current_user.user_id)
+    return dto.StructureSettingsOut(
+        model=_resolve_structure_model(prefs.model),
+        display=_resolve_structure_display(prefs.display),
+        default_model=structure_service.default_model(),
+        default_display=DEFAULT_STRUCTURE_DISPLAY,
+        models=structure_service.available_models(),
+        displays=[
+            dto.StructureDisplayOut(**item)
+            for item in structure_service.DISPLAY_MODES
+        ],
+    )
+
+
+@app.put(
+    "/api/settings/structure", response_model=dto.StructureSettingsOut
+)
+async def update_structure_settings(
+    payload: dto.StructureSettingsIn,
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    models_available = structure_service.available_models()
+    if payload.model is not None and payload.model not in models_available:
+        raise HTTPException(status_code=400, detail="Unknown structure model")
+    if (
+        payload.display is not None
+        and payload.display not in structure_service.DISPLAY_IDS
+    ):
+        raise HTTPException(status_code=400, detail="Unknown display mode")
+
+    await user_preferences.save_preferences(
+        db,
+        current_user.user_id,
+        model=payload.model,
+        display=payload.display,
+    )
+    return await get_structure_settings(current_user=current_user, db=db)
+
+
+@app.post("/api/structure/preview")
+async def structure_preview(
+    payload: dto.StructurePreviewIn,
+    current_user: models.User = Depends(get_current_user),
+):
+    """Разбор произвольного текста для превью на сайте."""
+    try:
+        return await anyio.to_thread.run_sync(
+            structure_service.parse_sentence, payload.text, payload.model
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get(
     "/api/telegram/book/{book_id}/paragraph/{paragraph}",
     response_model=dto.TelegramParagraphOut,
 )
@@ -1188,6 +1272,10 @@ async def get_telegram_book_paragraph(
     cached = await sentence_cache.get_cached_translations(
         db, sentences, settings.TRANSLATION_TARGET_LANG
     )
+    user_id = await users.aget_user_id(db, user_name)
+    prefs = await user_preferences.get_preferences(db, user_id)
+    effective_model = _resolve_structure_model(prefs.model)
+    effective_display = _resolve_structure_display(prefs.display)
     text = " ".join(s.sentence for s in sentences)
     study_words = (
         await syllables.get_user_syllables_in_text(
@@ -1215,6 +1303,8 @@ async def get_telegram_book_paragraph(
                 sentences, _study_words_per_sentence(sentences, study_words)
             )
         ],
+        structure_model=effective_model,
+        structure_display=effective_display,
     )
 
 
@@ -1278,6 +1368,59 @@ async def translate_telegram_book_paragraph(
             for s in sentences
             if s.id_sentence in cached
         }
+    )
+
+
+@app.post(
+    "/api/telegram/book/{book_id}/paragraph/{paragraph}/structures",
+    response_model=dto.TelegramStructuresOut,
+)
+async def telegram_paragraph_structures(
+    request: Request,
+    book_id: int,
+    paragraph: int,
+    payload: dto.TelegramStructuresIn,
+    db: AsyncSession = Depends(get_db),
+):
+    """Синтаксический разбор всех предложений абзаца (без LLM, без кэша)."""
+    _require_bot_token(request)
+    user_name = await telegram.get_user_name_by_telegram_id(
+        db, payload.telegram_user_id
+    )
+    if not user_name:
+        raise HTTPException(status_code=403, detail="Telegram not linked")
+
+    book = await books.get_book(db, book_id, user_name)
+    if book is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+
+    sentences = await books.get_paragraph(
+        db, id_book=book_id, id_paragraph=paragraph, user_name=user_name
+    )
+    user_id = await users.aget_user_id(db, user_name)
+    prefs = await user_preferences.get_preferences(db, user_id)
+    effective_model = _resolve_structure_model(payload.model or prefs.model)
+    if effective_model is None:
+        raise HTTPException(
+            status_code=503, detail="No structure models installed"
+        )
+
+    structures: dict[int, dict] = {}
+    for sentence in sentences:
+        try:
+            structures[sentence.id_sentence] = await anyio.to_thread.run_sync(
+                structure_service.parse_sentence,
+                sentence.sentence,
+                effective_model,
+            )
+        except (ValueError, RuntimeError) as exc:
+            log.warning("structure failed: %s", exc)
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    return dto.TelegramStructuresOut(
+        model=effective_model,
+        display=_resolve_structure_display(prefs.display),
+        structures=structures,
     )
 
 
