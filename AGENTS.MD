@@ -248,6 +248,47 @@ wsl -e bash -lc "bash -n /mnt/i/Language_helper/api/entrypoint.sh"
 - **Никогда** не запускай `git clean` — снесёт untracked-файлы пользователя.
 - Коммиты делать только по явной просьбе.
 
+### Push (команда как у PyCharm)
+
+PyCharm пушит без ошибок такой командой:
+
+    git -c credential.helper= -c core.quotepath=false -c log.showSignature=false push --progress --porcelain origin refs/heads/master:master
+
+Почему это работает и чем лучше голого `git push`:
+
+- `-c credential.helper=` — отключает credential helper (Git Credential
+  Manager и т.п.). В неинтерактивной сессии агента он может зависнуть на
+  запросе логина/пароля или открыть GUI. Креды берутся из remote URL/SSH-ключа.
+- Явный refspec `refs/heads/master:master` — без неоднозначности и без
+  попытки авто-настройки upstream (`push.default`).
+- `core.quotepath=false` — не экранировать не-ASCII пути (кириллица).
+- `log.showSignature=false` — не проверять подписи коммитов (может тормозить).
+- `--porcelain` — стабильный машиночитаемый вывод.
+
+**Правило:** когда пользователь просит запушить, использовать именно эту
+форму, добавляя `GIT_TERMINAL_PROMPT=0` перед `git`, чтобы не зависнуть на
+интерактивном запросе (пример):
+
+    GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c core.quotepath=false -c log.showSignature=false push --progress --porcelain origin refs/heads/master:master
+
+Если ветка не `master` — подставить её имя в refspec.
+Никогда не пушить без явной просьбы пользователя.
+
+**Особенность этой машины (WSL).** Ключ GitHub лежит в
+`C:\Users\Acidos\.ssh\id_rsa` и защищён passphrase. WSL не может его
+разблокировать (ssh-agent с ним не запущен), поэтому `git push` из WSL
+падает с `Permission denied (publickey)`, а PyCharm пушит успешно, потому
+что кэширует пароль ключа. Варианты:
+
+1. Попросить пользователя запушить из PyCharm (самый быстрый путь).
+2. Запустить в WSL `ssh-agent` и добавить ключ: `ssh-add` (с вводом
+   passphrase), затем повторить команду выше с `GIT_SSH_COMMAND` или
+   стандартным `ssh`.
+3. Завести в GitHub отдельный ключ без passphrase/деплой-ключ для WSL.
+
+Не пытайся вставлять passphrase в команды и не копировать приватный ключ
+в открытые места.
+
 ---
 
 ## 8. Прочее
