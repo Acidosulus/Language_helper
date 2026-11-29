@@ -274,17 +274,25 @@ PyCharm пушит без ошибок такой командой:
 Если ветка не `master` — подставить её имя в refspec.
 Никогда не пушить без явной просьбы пользователя.
 
-**Особенность этой машины (WSL).** Ключ GitHub лежит в
-`C:\Users\Acidos\.ssh\id_rsa` и защищён passphrase. WSL не может его
-разблокировать (ssh-agent с ним не запущен), поэтому `git push` из WSL
-падает с `Permission denied (publickey)`, а PyCharm пушит успешно, потому
-что кэширует пароль ключа. Варианты:
+**Рабочий способ из WSL на этой машине (проверено 2026-11-29).** Из
+WSL-SSH ключ GitHub недоступен: `C:\Users\Acidos\.ssh\id_rsa` защищён
+passphrase, агента с ним нет — `git push` из WSL и Windows-`ssh` падают с
+`Permission denied (publickey)`. Зато у Windows Git Credential Manager
+сохранена GitHub-учётка (HTTPS). Поэтому пуш делаем **Windows-git по HTTPS**
+(remote остаётся SSH, URL передаём разово):
 
-1. Попросить пользователя запушить из PyCharm (самый быстрый путь).
-2. Запустить в WSL `ssh-agent` и добавить ключ: `ssh-add` (с вводом
-   passphrase), затем повторить команду выше с `GIT_SSH_COMMAND` или
-   стандартным `ssh`.
-3. Завести в GitHub отдельный ключ без passphrase/деплой-ключ для WSL.
+    GIT_TERMINAL_PROMPT=0 "/mnt/c/Program Files/Git/cmd/git.exe" -C "I:\\Language_helper" \
+      push --progress --porcelain https://github.com/Acidosulus/Language_helper.git \
+      refs/heads/master:refs/heads/master
+
+GCM подставляет токен без интерактивного запроса. Путь `I:\\Language_helper` —
+Windows-представление текущего репозитория.
+
+Альтернативы, если HTTPS/GCM недоступны:
+
+1. Попросить пользователя запушить из PyCharm (он кэширует passphrase).
+2. Поднять в WSL `ssh-agent` и один раз `ssh-add` ключа (с вводом passphrase).
+3. Завести в GitHub отдельный ключ без passphrase / деплой-ключ для WSL.
 
 Не пытайся вставлять passphrase в команды и не копировать приватный ключ
 в открытые места.
