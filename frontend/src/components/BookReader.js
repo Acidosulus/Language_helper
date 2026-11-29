@@ -38,6 +38,10 @@ function BookReader() {
   const [structureAnalysis, setStructureAnalysis] = useState('off');
   const [structureChunks, setStructureChunks] = useState(false);
   const [clickSelect, setClickSelect] = useState(false);
+  // Reading layout prefs (per device, stored in localStorage).
+  // contentWidth: max width of the reading block in pixels (bigger = less margin).
+  const [contentWidth, setContentWidth] = useState(1200);
+  const [fontSize, setFontSize] = useState(1);
   const [structures, setStructures] = useState({}); // id_sentence -> structure
   const [structuresLoading, setStructuresLoading] = useState(false);
   // Popups: analysis (out-of-text explanations) or sentence translation.
@@ -210,6 +214,56 @@ function BookReader() {
   };
 
   const closePopup = () => setPopup(null);
+
+  // Layout preferences are per device: persisted in localStorage.
+  useEffect(() => {
+    try {
+      const width = parseFloat(localStorage.getItem('readerContentWidth'));
+      const size = parseFloat(localStorage.getItem('readerFontSize'));
+      if (Number.isFinite(width)) setContentWidth(width);
+      if (Number.isFinite(size)) setFontSize(size);
+    } catch (e) {
+      console.warn('Failed to read reader prefs', e);
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('readerContentWidth', String(contentWidth));
+    } catch (e) {
+      console.warn('Failed to save reader width', e);
+    }
+  }, [contentWidth]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('readerFontSize', String(fontSize));
+    } catch (e) {
+      console.warn('Failed to save reader font size', e);
+    }
+  }, [fontSize]);
+
+  // Wider/narrower reading block relative to the browser edges by adjusting the
+  // <main> max-width; restored when leaving the reader.
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const mainEl = document.querySelector('main');
+    if (!mainEl) return undefined;
+    const previous = mainEl.style.maxWidth;
+    mainEl.style.maxWidth = `${contentWidth}px`;
+    return () => {
+      mainEl.style.maxWidth = previous;
+    };
+  }, [contentWidth]);
+
+  const clampInt = (value, min, max) =>
+    Math.min(max, Math.max(min, Math.round(value)));
+  const clampFloat = (value, min, max) =>
+    Math.min(max, Math.max(min, Math.round(value * 10) / 10));
+  const changeContentWidth = (delta) =>
+    setContentWidth((value) => clampInt(value + delta, 600, 2400));
+  const changeFontSize = (delta) =>
+    setFontSize((value) => clampFloat(value + delta, 0.8, 2));
 
   useEffect(() => {
     if (!popup) return undefined;
@@ -691,7 +745,7 @@ function BookReader() {
     Boolean(popupStructure) && (structureDisplay !== 'off' || structureChunks);
 
   return (
-    <div className="container mt-4">
+    <div className="container mt-4" style={{ maxWidth: '100%' }}>
       <div className="row align-items-center mb-3">
         <div className="col-auto">
           <h2 className="mb-0">{bookMeta?.book_name || 'Book'}</h2>
@@ -711,7 +765,7 @@ function BookReader() {
         </div>
       </div>
 
-      <div className="d-flex gap-2 mb-3">
+      <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
         <button className="btn btn-outline-primary" onClick={goPrev} disabled={atStart || loading}>
           ◀ 5
         </button>
@@ -719,7 +773,54 @@ function BookReader() {
           5 ▶
         </button>
         {saving && <span className="text-muted ms-2">Saving position...</span>}
-        {structuresLoading && <span className="text-muted ms-2">Разбор…</span>}
+
+        <span className="reader-controls-label ms-3">Поля:</span>
+        <div className="btn-group btn-group-sm" role="group" aria-label="Внешние поля">
+          <button
+            type="button"
+            className="btn btn-outline-secondary"
+            onClick={() => changeContentWidth(80)}
+            disabled={contentWidth >= 2400}
+            title="Меньше полей (шире текст)"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline-secondary"
+            onClick={() => changeContentWidth(-80)}
+            disabled={contentWidth <= 600}
+            title="Больше полей (уже текст)"
+          >
+            +
+          </button>
+        </div>
+
+        <span className="reader-controls-label ms-3">Текст:</span>
+        <div className="btn-group btn-group-sm" role="group" aria-label="Размер текста">
+          <button
+            type="button"
+            className="btn btn-outline-secondary"
+            onClick={() => changeFontSize(-0.1)}
+            disabled={fontSize <= 0.8}
+            title="Меньше текст"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline-secondary"
+            onClick={() => changeFontSize(0.1)}
+            disabled={fontSize >= 2}
+            title="Больше текст"
+          >
+            +
+          </button>
+        </div>
+
+        {structuresLoading && (
+          <span className="reader-loading-label ms-2">Разбор…</span>
+        )}
       </div>
 
       {loading && bookMeta && (
@@ -738,7 +839,10 @@ function BookReader() {
                     <React.Fragment key={idx}>
                       <span
                         onClick={clickSelect ? handleSentenceClick : undefined}
-                        style={{ cursor: clickSelect ? 'pointer' : 'text' }}
+                        style={{
+                          cursor: clickSelect ? 'pointer' : 'text',
+                          fontSize: `${fontSize}rem`,
+                        }}
                       >
                         {decorate ? (
                           <SentenceStructure
@@ -831,7 +935,7 @@ function BookReader() {
             className="shadow border-top"
             style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 200000, maxHeight: '40vh', overflowY: 'auto', backgroundColor: '#121212', color: '#f8f9fa', borderTopColor: '#343a40' }}
           >
-            <div className="container py-2" style={{ textAlign: 'left' }}>
+            <div className="container py-2" style={{ textAlign: 'left', fontSize: `${fontSize}rem` }}>
               <div className="d-flex justify-content-between align-items-center mb-2">
                 <div className="d-flex align-items-center gap-2">
                   <strong style={{ color: '#e9ecef' }}>Объяснение LLM</strong>
@@ -862,7 +966,7 @@ function BookReader() {
       {popup && typeof document !== 'undefined' && ReactDOM.createPortal(
         (
           <div className="reader-modal-backdrop" onClick={closePopup}>
-            <div className="reader-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="reader-modal" onClick={(e) => e.stopPropagation()} style={{ fontSize: `${fontSize}rem` }}>
               <div className="reader-modal-head">
                 <strong>Перевод</strong>
                 <button

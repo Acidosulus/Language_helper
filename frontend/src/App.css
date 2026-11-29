@@ -1199,7 +1199,7 @@ a:hover {
 }
 
 .structure-sentence {
-  font-size: 1.05rem;
+  font-size: 1.05em;
   line-height: 1.7;
 }
 
@@ -1207,7 +1207,7 @@ a:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
-  font-size: 0.85rem;
+  font-size: 0.85em;
   opacity: 0.85;
   margin-top: 0.25rem;
 }
@@ -1247,7 +1247,7 @@ a:hover {
 
 .structure-tree {
   white-space: pre-wrap;
-  font-size: 0.8rem;
+  font-size: 0.8em;
   line-height: 1.35;
   background: rgba(255, 255, 255, 0.04);
   border-radius: 6px;
@@ -1257,7 +1257,7 @@ a:hover {
 
 .structure-table {
   border-collapse: collapse;
-  font-size: 0.9rem;
+  font-size: 0.9em;
   margin-top: 0.25rem;
   width: 100%;
 }
@@ -1301,6 +1301,17 @@ a:hover {
   }
 }
 
+.reader-controls-label {
+  color: #adb5bd;
+  font-size: 0.9rem;
+}
+
+.reader-loading-label {
+  color: #6fb7ff;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
 /* Reader: sentence popups */
 .reader-modal-backdrop {
   position: fixed;
@@ -1342,7 +1353,7 @@ a:hover {
   margin-bottom: 0;
   padding-top: 0.75rem;
   border-top: 1px solid rgba(255, 255, 255, 0.15);
-  font-size: 1.05rem;
+  font-size: 1.05em;
   line-height: 1.5;
 }
 
@@ -1358,7 +1369,7 @@ a:hover {
 
 /* LLM explanation: headings and per-language colouring */
 .llm-explanation {
-  font-size: 0.95rem;
+  font-size: 0.95em;
   line-height: 1.5;
   color: #d8dee9;
   text-align: left;
@@ -1367,7 +1378,7 @@ a:hover {
 .llm-heading-line {
   margin: 0.5rem 0 0.25rem;
   font-weight: 700;
-  font-size: 1.02rem;
+  font-size: 1.02em;
   color: #7ee787;
   text-align: center;
 }
