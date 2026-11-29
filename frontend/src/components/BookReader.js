@@ -47,6 +47,8 @@ function BookReader() {
   // Popups: analysis (out-of-text explanations) or sentence translation.
   const [popup, setPopup] = useState(null);
   const [translations, setTranslations] = useState({}); // id_sentence -> text
+  const [phraseTranslations, setPhraseTranslations] = useState({}); // id -> {phrase: text}
+  const [phraseLoading, setPhraseLoading] = useState({}); // id -> bool
 
   // Derived progress data
   const progressInfo = useMemo(() => {
@@ -187,6 +189,45 @@ function BookReader() {
       translation: cached || null,
       error: null,
     });
+
+    // Table+translation: pull phrase translations lazily, only for this
+    // sentence, instead of translating the whole paragraph up front.
+    const cachedPhrases = phraseTranslations[id];
+    const hasPhrases =
+      cachedPhrases && Object.keys(cachedPhrases).length > 0;
+    if (structureAnalysis === 'table_full' && !hasPhrases) {
+      const structure = structures[id];
+      const phrases = (structure?.phrases || [])
+        .map((item) => (item.text || '').trim())
+        .filter(Boolean);
+      if (phrases.length) {
+        setPhraseLoading((prev) => ({ ...prev, [id]: true }));
+        fetch(`${apiUrl}/book/sentence/phrase-translations`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            accept: 'application/json',
+          },
+          body: JSON.stringify({ id_sentence: id, phrases }),
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            const translations = data?.translations;
+            if (translations && Object.keys(translations).length) {
+              setPhraseTranslations((prev) => ({
+                ...prev,
+                [id]: translations,
+              }));
+            }
+          })
+          .catch((e) => console.warn('phrase translations failed', e))
+          .finally(() =>
+            setPhraseLoading((prev) => ({ ...prev, [id]: false })),
+          );
+      }
+    }
+
     if (cached) return;
     try {
       const res = await fetch(`${apiUrl}/book/sentence/translation`, {
@@ -743,6 +784,34 @@ function BookReader() {
     : null;
   const popupDecorate =
     Boolean(popupStructure) && (structureDisplay !== 'off' || structureChunks);
+  const popupPhraseMap = popup ? phraseTranslations[popup.sentenceId] : null;
+  const popupHasPhrases =
+    popupPhraseMap && Object.keys(popupPhraseMap).length > 0;
+  const popupPhraseLoading = popup
+    ? Boolean(phraseLoading[popup.sentenceId])
+    : false;
+  const popupAnalysisStructure =
+    popupStructure && popupPhraseMap
+      ? {
+          ...popupStructure,
+          phrases: (popupStructure.phrases || []).map((item) => ({
+            ...item,
+            translation:
+              popupPhraseMap[(item.text || '').trim()] ||
+              item.translation ||
+              '',
+          })),
+        }
+      : popupStructure;
+
+  // Per-sentence action buttons scale with the reading text size.
+  const actionButtonStyle = {
+    verticalAlign: 'baseline',
+    textDecoration: 'none',
+    fontSize: `${fontSize}rem`,
+    lineHeight: 1.5,
+    padding: '0 0.15em',
+  };
 
   return (
     <div className="container mt-4" style={{ maxWidth: '100%' }}>
@@ -861,7 +930,7 @@ function BookReader() {
                         title="Озвучить предложение"
                         onClick={() => playSentenceTTS(s.sentence)}
                         disabled={ttsLoading}
-                        style={{ verticalAlign: 'baseline', textDecoration: 'none' }}
+                        style={actionButtonStyle}
                       >
                         {ttsLoading ? '…' : '🔊'}
                       </button>
@@ -870,7 +939,7 @@ function BookReader() {
                         className="btn btn-link btn-sm p-0 ms-1 align-baseline"
                         title="Перевод предложения"
                         onClick={() => openTranslation(s)}
-                        style={{ verticalAlign: 'baseline', textDecoration: 'none' }}
+                        style={actionButtonStyle}
                       >
                         🌐
                       </button>
@@ -880,7 +949,7 @@ function BookReader() {
                         title="Объяснить предложение (LLM)"
                         onClick={() => analyzeSentence(s)}
                         disabled={llmLoading}
-                        style={{ verticalAlign: 'baseline', textDecoration: 'none' }}
+                        style={actionButtonStyle}
                       >
                         {llmLoading ? '…' : '🧠'}
                       </button>
@@ -999,12 +1068,20 @@ function BookReader() {
               )}
               {structureAnalysis !== 'off' && popupStructure && (
                 <div className="reader-modal-analysis">
-                  <SentenceStructure
-                    structure={popupStructure}
-                    display={structureAnalysis}
-                    chunks={structureChunks}
-                    view="analysis"
-                  />
+                  {structureAnalysis === 'table_full' && !popupHasPhrases ? (
+                    <div className="reader-modal-empty">
+                      {popupPhraseLoading
+                        ? 'Перевод фраз…'
+                        : 'Не удалось перевести фразы.'}
+                    </div>
+                  ) : (
+                    <SentenceStructure
+                      structure={popupAnalysisStructure}
+                      display={structureAnalysis}
+                      chunks={structureChunks}
+                      view="analysis"
+                    />
+                  )}
                 </div>
               )}
             </div>

@@ -145,9 +145,13 @@ function SentenceStructure({
 
       nodes.push(
         <React.Fragment key={`seg-${i}`}>
-          {chunkStarts.has(left) && '['}
+          {chunkStarts.has(left) && (
+            <span className="structure-bracket">[</span>
+          )}
           {node}
-          {chunkEnds.has(right) && ']'}
+          {chunkEnds.has(right) && (
+            <span className="structure-bracket">]</span>
+          )}
         </React.Fragment>
       );
     }

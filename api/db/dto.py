@@ -91,6 +91,15 @@ class BookExplainOut(BaseModel):
     explanation: str
 
 
+class PhraseTranslationsIn(BaseModel):
+    id_sentence: int
+    phrases: list[str] = Field(default_factory=list)
+
+
+class PhraseTranslationsOut(BaseModel):
+    translations: dict[str, str] = Field(default_factory=dict)
+
+
 class BookDTO(BaseModel):
     id_book: Optional[int] = Field(default=None, alias="id_book")
     book_name: str

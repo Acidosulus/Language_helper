@@ -1078,6 +1078,59 @@ def _resolve_web_analysis(requested: Optional[str]) -> str:
     return "off"
 
 
+async def _translate_phrases_for_sentence(
+    db: AsyncSession,
+    user_id: int,
+    sentence,
+    phrases: list[str],
+) -> dict[str, str]:
+    """Переводит фразы одного предложения (кэш + LLM), с учётом расхода."""
+    lang = settings.TRANSLATION_TARGET_LANG
+    texts: list[str] = []
+    for phrase in phrases:
+        text = (phrase or "").strip()
+        if text and text not in texts:
+            texts.append(text)
+    if not texts:
+        return {}
+
+    source_hash = sentence_cache.text_hash(sentence.sentence)
+    translations = await sentence_cache.get_cached_phrase_translations(
+        db, sentence.id_sentence, lang, source_hash, texts
+    )
+    missing = [text for text in texts if text not in translations]
+    if missing:
+        started = time.perf_counter()
+        try:
+            result = await translate_phrases(missing, target_lang=lang)
+        except TranslationError as exc:
+            log.warning("phrase translation failed: %s", exc)
+        else:
+            fresh = dict(zip(missing, result.translations))
+            translations.update(fresh)
+            await sentence_cache.save_phrase_translations(
+                db,
+                sentence.id_sentence,
+                lang=lang,
+                source_hash=source_hash,
+                translations=fresh,
+                provider=result.provider,
+                model=result.model,
+            )
+            await usage_log.record(
+                db,
+                user_id,
+                "phrase_translation",
+                provider=result.provider,
+                model=result.model,
+                duration_ms=int((time.perf_counter() - started) * 1000),
+                input_tokens=result.usage.input_tokens,
+                output_tokens=result.usage.output_tokens,
+                reasoning_tokens=result.usage.reasoning_tokens,
+            )
+    return translations
+
+
 async def _attach_phrase_translations(
     db: AsyncSession,
     user_id: int,
@@ -1476,8 +1529,6 @@ async def book_paragraph_structures(
 
     display = _resolve_web_display(prefs.web_display)
     analysis = _resolve_web_analysis(prefs.web_analysis)
-    if analysis == "table_full":
-        await _attach_phrase_translations(db, user_id, sentences, structures)
 
     return dto.BookStructuresOut(
         model=effective_model,
@@ -1552,6 +1603,33 @@ async def book_sentence_translation(
         id_sentence=sentence.id_sentence,
         translation=saved.get(sentence.id_sentence),
     )
+
+
+@app.post(
+    "/api/book/sentence/phrase-translations",
+    response_model=dto.PhraseTranslationsOut,
+)
+async def book_sentence_phrase_translations(
+    request: Request,
+    payload: dto.PhraseTranslationsIn,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Ленивый перевод смысловых групп одного предложения (для таблицы)."""
+    user_name = request.session.get("user")
+    if not user_name:
+        raise HTTPException(status_code=401, detail="User not authenticated")
+    if len(payload.phrases) > 200:
+        raise HTTPException(status_code=400, detail="Too many phrases")
+
+    sentence = await books.get_sentence(db, payload.id_sentence, user_name)
+    if sentence is None:
+        raise HTTPException(status_code=404, detail="Sentence not found")
+
+    user_id = await users.aget_user_id(db, user_name)
+    translations = await _translate_phrases_for_sentence(
+        db, user_id, sentence, payload.phrases
+    )
+    return dto.PhraseTranslationsOut(translations=translations)
 
 
 @app.post(
