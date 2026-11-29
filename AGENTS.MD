@@ -364,6 +364,16 @@ wsl -e bash -lc "bash -n /mnt/i/Language_helper/api/entrypoint.sh"
   `[...]` вокруг смысловых групп. API отдаёт `structure_chunks` в
   `/paragraph`, `chunks`+`chunk_spans` в `/structures`.
   Миграция `a2b3c4d5e6f7` переносит старый `display='chunks'` в галочку.
+- **У Telegram тоже два селектора**, как в браузере: `structure_display`
+  (только строчные `web_inline`-режимы, рисует предложение) и
+  `structure_analysis` (только `web_analysis`-режимы: qtree/tree/table/
+  table_full; добавляет пояснение **под переводом**). Миграция
+  `d5e6f7a8b9c0` переносит старый выбор qtree/tree/table/table_full из
+  `structure_display` в `structure_analysis`. Бот: `build_sentence_html(...)
+  display, chunks, analysis`; порядок блоков — предложение → перевод →
+  пояснение → слова. Переводы фраз для `table_full` подтягиваются по
+  `analysis`. `/paragraph` отдаёт `structure_analysis`, `/structures` —
+  `analysis`.
 - **Легенда-расшифровка ролей убрана для `emoji` и `marks`** (в боте и в
   превью сайта): пользователь должен сам различать роли. Легенда осталась
   только для настоящих цветов (`colors`, виджет) — там она часть вывода.

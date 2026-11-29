@@ -373,6 +373,7 @@ class UserPreference(Base):
     )
     structure_model: Mapped[Optional[str]] = mapped_column(Text)
     structure_display: Mapped[Optional[str]] = mapped_column(Text)
+    structure_analysis: Mapped[Optional[str]] = mapped_column(Text)
     structure_chunks: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
     )

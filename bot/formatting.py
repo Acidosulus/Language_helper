@@ -285,11 +285,18 @@ def build_sentence_html(
     structure: Optional[dict[str, Any]],
     display: Optional[str],
     chunks: bool = False,
+    analysis: Optional[str] = None,
 ) -> str:
-    """Rich HTML одного предложения."""
+    """Rich HTML одного предложения.
+
+    ``display`` рисует само предложение (off/colors/emoji/labels/marks),
+    ``analysis`` добавляет дополнительное пояснение под переводом
+    (off/qtree/tree/table/table_full).
+    """
     text = sentence.get("text") or ""
     words = _study_word_texts(sentence)
     mode = display or "off"
+    analysis_mode = analysis or "off"
     groups = (structure or {}).get("groups") or []
     chunk_spans = (
         (structure or {}).get("chunk_spans") if chunks and structure else None
@@ -306,23 +313,31 @@ def build_sentence_html(
     blocks = [f"<p>{sentence_html}</p>"]
 
     blocks.append(_translation_block(translation))
+
+    # Дополнительное пояснение — сразу под переводом.
+    if structure:
+        blocks.append(_analysis_block(structure, analysis_mode))
+
     blocks.append(_words_block(sentence))
 
-    if structure:
-        if mode == "qtree":
-            blocks.append(_phrase_tree_block(structure))
-        elif mode == "tree":
-            blocks.append(_tree_block(structure))
-        elif mode == "table":
-            blocks.append(_table_block(structure))
-        elif mode == "table_full":
-            blocks.append(_phrase_table_block(structure))
-        elif mode == "colors":
-            # Легенда остаётся только для настоящих цветов (виджет); для
-            # эмодзи и акцентов расшифровка не нужна — пусть учится.
-            blocks.append(_legend_block(structure, mode))
+    if structure and mode == "colors":
+        # Легенда остаётся только для настоящих цветов (виджет).
+        blocks.append(_legend_block(structure, mode))
 
     return "".join(block for block in blocks if block)
+
+
+def _analysis_block(structure: dict[str, Any], mode: str) -> str:
+    """Дополнительное пояснение под переводом (дерево/таблица)."""
+    if mode == "qtree":
+        return _phrase_tree_block(structure)
+    if mode == "tree":
+        return _tree_block(structure)
+    if mode == "table":
+        return _table_block(structure)
+    if mode == "table_full":
+        return _phrase_table_block(structure)
+    return ""
 
 
 def build_sentence_plain(

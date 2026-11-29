@@ -1051,9 +1051,15 @@ def _resolve_structure_model(requested: Optional[str]) -> Optional[str]:
 
 
 def _resolve_structure_display(requested: Optional[str]) -> str:
-    if requested in structure_service.DISPLAY_IDS:
+    if requested in structure_service.WEB_INLINE_IDS:
         return requested
     return DEFAULT_STRUCTURE_DISPLAY
+
+
+def _resolve_structure_analysis(requested: Optional[str]) -> str:
+    if requested in structure_service.WEB_ANALYSIS_IDS:
+        return requested
+    return "off"
 
 
 def _resolve_web_display(requested: Optional[str]) -> str:
@@ -1261,6 +1267,7 @@ async def get_structure_settings(
     return dto.StructureSettingsOut(
         model=_resolve_structure_model(prefs.model),
         display=_resolve_structure_display(prefs.display),
+        analysis=_resolve_structure_analysis(prefs.analysis),
         chunks=prefs.chunks,
         web_display=_resolve_web_display(prefs.web_display),
         web_analysis=_resolve_web_analysis(prefs.web_analysis),
@@ -1288,9 +1295,14 @@ async def update_structure_settings(
         raise HTTPException(status_code=400, detail="Unknown structure model")
     if (
         payload.display is not None
-        and payload.display not in structure_service.DISPLAY_IDS
+        and payload.display not in structure_service.WEB_INLINE_IDS
     ):
         raise HTTPException(status_code=400, detail="Unknown display mode")
+    if (
+        payload.analysis is not None
+        and payload.analysis not in structure_service.WEB_ANALYSIS_IDS
+    ):
+        raise HTTPException(status_code=400, detail="Unknown analysis mode")
     if (
         payload.web_display is not None
         and payload.web_display not in structure_service.DISPLAY_IDS
@@ -1313,6 +1325,11 @@ async def update_structure_settings(
             else current.display
         ),
         chunks=payload.chunks if payload.chunks is not None else current.chunks,
+        analysis=(
+            payload.analysis
+            if payload.analysis is not None
+            else current.analysis
+        ),
         web_display=(
             payload.web_display
             if payload.web_display is not None
@@ -1543,6 +1560,7 @@ async def get_telegram_book_paragraph(
     prefs = await user_preferences.get_preferences(db, user_id)
     effective_model = _resolve_structure_model(prefs.model)
     effective_display = _resolve_structure_display(prefs.display)
+    effective_analysis = _resolve_structure_analysis(prefs.analysis)
     text = " ".join(s.sentence for s in sentences)
     study_words = (
         await syllables.get_user_syllables_in_text(
@@ -1572,6 +1590,7 @@ async def get_telegram_book_paragraph(
         ],
         structure_model=effective_model,
         structure_display=effective_display,
+        structure_analysis=effective_analysis,
         structure_chunks=prefs.chunks,
     )
 
@@ -1686,12 +1705,14 @@ async def telegram_paragraph_structures(
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     display = _resolve_structure_display(prefs.display)
-    if display == "table_full":
+    analysis = _resolve_structure_analysis(prefs.analysis)
+    if analysis == "table_full":
         await _attach_phrase_translations(db, sentences, structures)
 
     return dto.TelegramStructuresOut(
         model=effective_model,
         display=display,
+        analysis=analysis,
         chunks=prefs.chunks,
         structures=structures,
     )

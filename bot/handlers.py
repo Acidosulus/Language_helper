@@ -87,6 +87,7 @@ class ParagraphState:
     # Предложения, отправленные простым текстом (rich-сообщение отклонено).
     plain: set[int] = field(default_factory=set)
     display: str = "off"
+    analysis: str = "off"
     chunks: bool = False
     model: Optional[str] = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -610,6 +611,7 @@ async def _apply_updates(bot: Any, chat_id: int, token: int) -> None:
                 state.structures.get(sentence_id),
                 state.display,
                 state.chunks,
+                state.analysis,
             )
             if state.rendered.get(sentence_id) == html_text:
                 continue
@@ -671,6 +673,7 @@ async def _show_paragraph(
         paragraph=paragraph,
         token=token,
         display=display,
+        analysis=data.get("structure_analysis") or "off",
         chunks=bool(data.get("structure_chunks")),
         model=data.get("structure_model"),
     )
@@ -740,7 +743,8 @@ async def _show_paragraph(
                 result = await _send_rich(
                     message,
                     build_sentence_html(
-                        sentence, translation, structure, "emoji", state.chunks
+                        sentence, translation, structure, "emoji",
+                        state.chunks, state.analysis,
                     ),
                     plain_text=build_sentence_plain(sentence, translation),
                     reply_markup=sentence_keyboard(sentence_id),
@@ -755,7 +759,8 @@ async def _show_paragraph(
             sentence_id = int(sentence.get("id"))
             translation = state.translations.get(sentence_id)
             html_text = build_sentence_html(
-                sentence, translation, None, display, state.chunks
+                sentence, translation, None, display,
+                state.chunks, state.analysis,
             )
             result = await _send_rich(
                 message,
@@ -793,7 +798,11 @@ async def _show_paragraph(
         _translation_tasks[chat_id] = asyncio.create_task(
             _fill_translations(message.bot, api, tg_id, chat_id, token)
         )
-    if display not in ("off", "colors") or state.chunks:
+    if (
+        display not in ("off", "colors")
+        or state.chunks
+        or state.analysis not in ("", "off")
+    ):
         if state.model and state.messages:
             _structure_tasks[chat_id] = asyncio.create_task(
                 _fill_structures(message.bot, api, tg_id, chat_id, token)
@@ -856,6 +865,8 @@ async def _fill_structures(
         state.model = payload["model"]
     if payload.get("display"):
         state.display = _effective_display(payload.get("display"))
+    if payload.get("analysis"):
+        state.analysis = payload.get("analysis")
     if payload.get("chunks") is not None:
         state.chunks = bool(payload.get("chunks"))
     await _apply_updates(bot, chat_id, token)

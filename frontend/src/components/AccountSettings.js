@@ -29,6 +29,7 @@ function AccountSettings() {
   const [structureSettings, setStructureSettings] = useState(null);
   const [structureModel, setStructureModel] = useState('');
   const [telegramDisplay, setTelegramDisplay] = useState('emoji');
+  const [telegramAnalysis, setTelegramAnalysis] = useState('off');
   const [telegramChunks, setTelegramChunks] = useState(false);
   const [webDisplay, setWebDisplay] = useState('off');
   const [webAnalysis, setWebAnalysis] = useState('off');
@@ -70,6 +71,7 @@ function AccountSettings() {
       setStructureSettings(data);
       setStructureModel(data.model || data.default_model || '');
       setTelegramDisplay(data.display || data.default_display || 'emoji');
+      setTelegramAnalysis(data.analysis || 'off');
       setTelegramChunks(!!data.chunks);
       setWebDisplay(data.web_display || 'off');
       setWebAnalysis(data.web_analysis || 'off');
@@ -122,6 +124,7 @@ function AccountSettings() {
         body: JSON.stringify({
           model: structureModel,
           display: telegramDisplay,
+          analysis: telegramAnalysis,
           chunks: telegramChunks,
           web_display: webDisplay,
           web_analysis: webAnalysis,
@@ -136,6 +139,7 @@ function AccountSettings() {
       setStructureSettings(data);
       setStructureModel(data.model || structureModel);
       setTelegramDisplay(data.display || telegramDisplay);
+      setTelegramAnalysis(data.analysis || telegramAnalysis);
       setTelegramChunks(!!data.chunks);
       setWebDisplay(data.web_display || webDisplay);
       setWebAnalysis(data.web_analysis || webAnalysis);
@@ -354,7 +358,7 @@ function AccountSettings() {
                 }}
               >
                 {structureSettings.displays
-                  .filter((mode) => mode.telegram || mode.id === 'off')
+                  .filter((mode) => mode.web_inline)
                   .map((mode) => (
                     <option key={mode.id} value={mode.id}>
                       {mode.label}
@@ -373,6 +377,24 @@ function AccountSettings() {
               />
               Смысловые группы (работает параллельно с любым способом)
             </label>
+            <p className="settings-row">
+              <span className="settings-label">Дополнительное пояснение</span>
+              <select
+                value={telegramAnalysis}
+                onChange={(e) => {
+                  setTelegramAnalysis(e.target.value);
+                  setStructureSaved(false);
+                }}
+              >
+                {structureSettings.displays
+                  .filter((mode) => mode.web_analysis)
+                  .map((mode) => (
+                    <option key={mode.id} value={mode.id}>
+                      {mode.label}
+                    </option>
+                  ))}
+              </select>
+            </p>
 
             <h4 className="settings-subtitle">Браузер (сайт)</h4>
             <p className="settings-row">
