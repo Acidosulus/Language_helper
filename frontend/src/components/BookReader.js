@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { useParams, Link } from 'react-router-dom';
+import SentenceStructure from './SentenceStructure';
 
 function BookReader() {
   const { id_book } = useParams();
@@ -29,6 +30,18 @@ function BookReader() {
   const [llmElapsedMs, setLlmElapsedMs] = useState(0);
   const [llmError, setLlmError] = useState(null);
   const [llmStartTs, setLlmStartTs] = useState(null);
+
+  // Sentence structure (spaCy) settings and per-sentence structures for the
+  // browser reader. Display preferences are configured on /settings and are
+  // separate from the Telegram bot preferences.
+  const [structureDisplay, setStructureDisplay] = useState('off');
+  const [structureAnalysis, setStructureAnalysis] = useState('off');
+  const [structureChunks, setStructureChunks] = useState(false);
+  const [structures, setStructures] = useState({}); // id_sentence -> structure
+  const [structuresLoading, setStructuresLoading] = useState(false);
+  // Popups: analysis (out-of-text explanations) or sentence translation.
+  const [popup, setPopup] = useState(null);
+  const [translations, setTranslations] = useState({}); // id_sentence -> text
 
   // Derived progress data
   const progressInfo = useMemo(() => {
@@ -60,27 +73,8 @@ function BookReader() {
     }
   };
 
-  // Render text where substrings in double quotes are highlighted
-  const renderWithQuotes = (text) => {
-    if (text == null) return null;
-    const s = String(text);
-    const parts = s.split(/(\"[^\"]*\")/g);
-    return parts.map((part, idx) => {
-      if (!part) return null;
-      const isQuoted = part.startsWith('"') && part.endsWith('"');
-      if (isQuoted) {
-        return (
-          <span key={`q-${idx}`} className="llm-quote">{part}</span>
-        );
-      }
-      return (
-        <span key={`t-${idx}`} className="llm-text">{part}</span>
-      );
-    });
-  };
-
-  const analyzeSentence = async (text) => {
-    if (!text) return;
+  const analyzeSentence = async (sentence) => {
+    if (!sentence || sentence.id_sentence == null) return;
     setLlmLoading(true);
     setLlmVisible(true);
     setLlmResult(null);
@@ -89,21 +83,21 @@ function BookReader() {
     setLlmStartTs(t0);
     setLlmElapsedMs(0);
     try {
-      const res = await fetch(`${apiUrl}/llm/analyze`, {
+      const res = await fetch(`${apiUrl}/book/sentence/explain`, {
         method: 'POST',
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           accept: 'application/json',
         },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ id_sentence: sentence.id_sentence }),
       });
       if (!res.ok) {
         const txt = await res.text();
-        throw new Error(`LLM analyze failed: ${res.status} ${txt}`);
+        throw new Error(`explain failed: ${res.status} ${txt}`);
       }
       const data = await res.json();
-      setLlmResult(data);
+      setLlmResult(data.explanation || '');
     } catch (e) {
       console.error(e);
       setLlmError('Не удалось получить объяснение от LLM.');
@@ -124,6 +118,94 @@ function BookReader() {
     }, 200);
     return () => clearInterval(id);
   }, [llmVisible, llmStartTs]);
+
+  // Fetch structures for the visible window. Display preferences come from the
+  // server (browser-specific, configured on /settings) and are returned along
+  // with the structures.
+  useEffect(() => {
+    const loadStructures = async () => {
+      if (!paragraphs || !paragraphs.length) {
+        setStructures({});
+        return;
+      }
+      setStructuresLoading(true);
+      const map = {};
+      let serverDisplay = null;
+      let serverAnalysis = null;
+      let serverChunks = null;
+      try {
+        for (const p of paragraphs) {
+          // eslint-disable-next-line no-await-in-loop
+          const res = await fetch(`${apiUrl}/book/paragraph/structures`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json', accept: 'application/json' },
+            body: JSON.stringify({
+              id_book: Number(id_book),
+              id_paragraph: p.id_paragraph,
+            }),
+          });
+          if (!res.ok) continue;
+          // eslint-disable-next-line no-await-in-loop
+          const data = await res.json();
+          if (serverDisplay == null && data.display) serverDisplay = data.display;
+          if (serverAnalysis == null && data.analysis) serverAnalysis = data.analysis;
+          if (serverChunks == null && typeof data.chunks === 'boolean') serverChunks = data.chunks;
+          Object.entries(data.structures || {}).forEach(([key, value]) => {
+            map[Number(key)] = value;
+          });
+        }
+        if (serverDisplay != null) setStructureDisplay(serverDisplay);
+        if (serverAnalysis != null) setStructureAnalysis(serverAnalysis);
+        if (serverChunks != null) setStructureChunks(serverChunks);
+        setStructures(map);
+      } catch (e) {
+        console.warn('Failed to load structures', e);
+      } finally {
+        setStructuresLoading(false);
+      }
+    };
+    loadStructures();
+  }, [paragraphs, apiUrl, id_book]);
+
+  const openTranslation = async (sentence) => {
+    const id = sentence.id_sentence;
+    const cached = translations[id];
+    setPopup({
+      type: 'translation',
+      sentenceId: id,
+      text: sentence.sentence,
+      loading: !cached,
+      translation: cached || null,
+      error: null,
+    });
+    if (cached) return;
+    try {
+      const res = await fetch(`${apiUrl}/book/sentence/translation`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ id_sentence: id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      setTranslations((prev) => ({ ...prev, [id]: data.translation }));
+      setPopup((prev) => (
+        prev && prev.sentenceId === id && prev.type === 'translation'
+          ? { ...prev, loading: false, translation: data.translation, error: null }
+          : prev
+      ));
+    } catch (e) {
+      console.error('translation failed', e);
+      setPopup((prev) => (
+        prev && prev.sentenceId === id && prev.type === 'translation'
+          ? { ...prev, loading: false, error: 'Не удалось получить перевод.' }
+          : prev
+      ));
+    }
+  };
+
+  const closePopup = () => setPopup(null);
 
   const cleanupAudioUrl = () => {
     if (audioUrl) {
@@ -396,33 +478,6 @@ function BookReader() {
     }
   }, [startParagraph]);
 
-  // Lightweight JSON syntax highlighting for the raw LLM response
-  const syntaxHighlight = (obj) => {
-    try {
-      let json = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2);
-      json = json
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(
-          /(\"(?:[^"\\]|\\.)*\"\s*:)|(\"(?:[^"\\]|\\.)*\")|\b(true|false|null)\b|(-?\b\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?\b)/g,
-          (match, key, str, boolNull, number) => {
-            if (key) return `<span class="code-key">${key}</span>`; // keys ending with :
-            if (str) return `<span class="code-string">${str}</span>`;
-            if (boolNull) {
-              const cls = /true|false/.test(boolNull) ? 'code-boolean' : 'code-null';
-              return `<span class="${cls}">${boolNull}</span>`;
-            }
-            if (number) return `<span class="code-number">${number}</span>`;
-            return match;
-          }
-        );
-      return json;
-    } catch (_) {
-      return String(obj ?? '');
-    }
-  };
-
   // Refresh only lightweight stats (e.g., paragraphs_read_24h) after saving position
   const refreshBookStats = async () => {
     try {
@@ -494,6 +549,113 @@ function BookReader() {
     }
   };
 
+  // Colour LLM explanation: English runs in one colour, everything else in
+  // another. Used for the 🧠 explain panel.
+  const ENGLISH_RUN = /[A-Za-z][A-Za-z'’-]*(?:\s+[A-Za-z][A-Za-z'’-]*)*/g;
+
+  const coloredSegments = (value, prefix) => {
+    if (!value) return value;
+    const nodes = [];
+    let last = 0;
+    let idx = 0;
+    const re = new RegExp(ENGLISH_RUN.source, 'g');
+    let match;
+    while ((match = re.exec(value)) !== null) {
+      if (match.index > last) {
+        nodes.push(
+          <span key={`${prefix}-ru-${idx}`} className="llm-ru">
+            {value.slice(last, match.index)}
+          </span>
+        );
+      }
+      nodes.push(
+        <span key={`${prefix}-en-${idx}`} className="llm-en">
+          {match[0]}
+        </span>
+      );
+      last = match.index + match[0].length;
+      idx += 1;
+    }
+    if (last < value.length) {
+      nodes.push(
+        <span key={`${prefix}-ru-tail`} className="llm-ru">
+          {value.slice(last)}
+        </span>
+      );
+    }
+    return nodes.length ? nodes : value;
+  };
+
+  const renderExplanation = (value) => {
+    const lines = String(value || '').split(/\r?\n/);
+    const out = [];
+    let bullets = [];
+    let bulletGroup = 0;
+    const flushBullets = () => {
+      if (bullets.length) {
+        out.push(
+          <ul key={`ul-${bulletGroup}`} className="llm-bullets">
+            {bullets}
+          </ul>
+        );
+        bullets = [];
+        bulletGroup += 1;
+      }
+    };
+
+    lines.forEach((raw, index) => {
+      let line = raw.trim();
+      if (!line) return;
+      // Strip accidental Markdown from the model output.
+      line = line.replace(/^#{1,6}\s*/, '');
+      line = line.replace(/^\*\*(.+)\*\*$/, '$1');
+      line = line.replace(/^__(.+)__$/, '$1');
+
+      const bullet = line.match(/^(?:[-•*]|\d+[.)])\s+(.*)$/);
+      if (bullet) {
+        const content = bullet[1];
+        const colon = content.indexOf(':');
+        let label = null;
+        let rest = content;
+        if (colon > 0 && colon <= 60) {
+          label = content.slice(0, colon + 1);
+          rest = content.slice(colon + 1);
+        }
+        bullets.push(
+          <li key={`li-${index}`} className="llm-bullet">
+            {label && (
+              <strong className="llm-bullet-label">
+                {coloredSegments(label, `l-${index}`)}
+              </strong>
+            )}
+            {coloredSegments(rest, `r-${index}`)}
+          </li>
+        );
+        return;
+      }
+
+      flushBullets();
+
+      if (line.endsWith(':') && line.length <= 80) {
+        out.push(
+          <div key={`h-${index}`} className="llm-heading-line">
+            {line}
+          </div>
+        );
+        return;
+      }
+
+      out.push(
+        <p key={`p-${index}`} className="llm-paragraph">
+          {coloredSegments(line, `p-${index}`)}
+        </p>
+      );
+    });
+
+    flushBullets();
+    return out;
+  };
+
   if (loading && !bookMeta) {
     return (
       <div className="container mt-4 text-center">
@@ -508,6 +670,12 @@ function BookReader() {
   if (error) {
     return <div className="container mt-4 alert alert-danger">Error: {error}</div>;
   }
+
+  const popupStructure = popup
+    ? (structures[popup.sentenceId] || popup.structure)
+    : null;
+  const popupDecorate =
+    Boolean(popupStructure) && (structureDisplay !== 'off' || structureChunks);
 
   return (
     <div className="container mt-4">
@@ -538,6 +706,7 @@ function BookReader() {
           5 ▶
         </button>
         {saving && <span className="text-muted ms-2">Saving position...</span>}
+        {structuresLoading && <span className="text-muted ms-2">Разбор…</span>}
       </div>
 
       {loading && bookMeta && (
@@ -549,37 +718,56 @@ function BookReader() {
           <div key={p.id_paragraph} className="card mb-3">
             <div className="card-body">
               <p style={{ whiteSpace: 'pre-wrap', textAlign: 'justify', marginBottom: 0 }}>
-                {p.sentences.map((s, idx) => (
-                  <React.Fragment key={idx}>
-                    <span
-                      onClick={handleSentenceClick}
-                      style={{ color: idx % 2 === 0 ? 'lightgreen' : 'lightblue', cursor: 'pointer' }}
-                    >
-                      {renderSentence(s.sentence, `${p.id_paragraph}-${idx}-`)}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-link btn-sm p-0 ms-1 align-baseline"
-                      title="Озвучить предложение"
-                      onClick={() => playSentenceTTS(s.sentence)}
-                      disabled={ttsLoading}
-                      style={{ verticalAlign: 'baseline', textDecoration: 'none' }}
-                    >
-                      {ttsLoading ? '…' : '🔊'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-link btn-sm p-0 ms-1 align-baseline"
-                      title="Объяснить предложение (LLM)"
-                      onClick={() => analyzeSentence(s.sentence)}
-                      disabled={llmLoading}
-                      style={{ verticalAlign: 'baseline', textDecoration: 'none' }}
-                    >
-                      {llmLoading ? '…' : '🧠'}
-                    </button>
-                    {idx !== p.sentences.length - 1 && ' '}
-                  </React.Fragment>
-                ))}
+                {p.sentences.map((s, idx) => {
+                  const structure = structures[s.id_sentence];
+                  const decorate = Boolean(structure) && (structureDisplay !== 'off' || structureChunks);
+                  return (
+                    <React.Fragment key={idx}>
+                      <span onClick={handleSentenceClick} style={{ cursor: 'pointer' }}>
+                        {decorate ? (
+                          <SentenceStructure
+                            structure={structure}
+                            display={structureDisplay}
+                            chunks={structureChunks}
+                            view="inline"
+                          />
+                        ) : (
+                          renderSentence(s.sentence, `${p.id_paragraph}-${idx}-`)
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-link btn-sm p-0 ms-1 align-baseline"
+                        title="Озвучить предложение"
+                        onClick={() => playSentenceTTS(s.sentence)}
+                        disabled={ttsLoading}
+                        style={{ verticalAlign: 'baseline', textDecoration: 'none' }}
+                      >
+                        {ttsLoading ? '…' : '🔊'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-link btn-sm p-0 ms-1 align-baseline"
+                        title="Перевод предложения"
+                        onClick={() => openTranslation(s)}
+                        style={{ verticalAlign: 'baseline', textDecoration: 'none' }}
+                      >
+                        🌐
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-link btn-sm p-0 ms-1 align-baseline"
+                        title="Объяснить предложение (LLM)"
+                        onClick={() => analyzeSentence(s)}
+                        disabled={llmLoading}
+                        style={{ verticalAlign: 'baseline', textDecoration: 'none' }}
+                      >
+                        {llmLoading ? '…' : '🧠'}
+                      </button>
+                      {idx !== p.sentences.length - 1 && ' '}
+                    </React.Fragment>
+                  );
+                })}
               </p>
             </div>
           </div>
@@ -627,7 +815,7 @@ function BookReader() {
             className="shadow border-top"
             style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 200000, maxHeight: '40vh', overflowY: 'auto', backgroundColor: '#121212', color: '#f8f9fa', borderTopColor: '#343a40' }}
           >
-            <div className="container py-2">
+            <div className="container py-2" style={{ textAlign: 'left' }}>
               <div className="d-flex justify-content-between align-items-center mb-2">
                 <div className="d-flex align-items-center gap-2">
                   <strong style={{ color: '#e9ecef' }}>Объяснение LLM</strong>
@@ -644,77 +832,59 @@ function BookReader() {
                 <div className="alert alert-danger py-1 mb-2">{llmError}</div>
               )}
               {llmResult && (
-                <div className="llm-result llm-panel">
-                  {llmResult.translation && (
-                    <div className="mb-2">
-                      <strong className="llm-heading">Перевод:</strong>{' '}
-                      {renderWithQuotes(llmResult.translation)}
-                    </div>
-                  )}
-                  {llmResult.grammar && (
-                    <div className="mb-2">
-                      <strong className="llm-heading">Грамматика:</strong>{' '}
-                      {renderWithQuotes(llmResult.grammar)}
-                    </div>
-                  )}
-                  {llmResult.idioms && (
-                    <div className="mb-2">
-                      <strong className="llm-heading">Идиомы:</strong>{' '}
-                      {Array.isArray(llmResult.idioms) ? (
-                        <ul className="mb-0" style={{ color: '#f8f9fa' }}>
-                          {llmResult.idioms.map((it, i) => {
-                            if (it && typeof it === 'object') {
-                              const idiom = it.idiom ?? it.phrase ?? it.expression ?? '';
-                              const translation = it.translation ?? it.meaning ?? '';
-                              const extra = it.note || it.explanation;
-                              return (
-                                <li key={i}>
-                                  <span className="badge bg-secondary me-2">{idiom || '—'}</span>
-                                  <span className="llm-text">{renderWithQuotes(translation || '—')}</span>
-                                  {extra ? <span className="text-muted"> — {extra}</span> : null}
-                                </li>
-                              );
-                            }
-                            return <li key={i}>{renderWithQuotes(String(it))}</li>;
-                          })}
-                        </ul>
-                      ) : (
-                        <span className="llm-text">{renderWithQuotes(String(llmResult.idioms))}</span>
-                      )}
-                    </div>
-                  )}
-                  {llmResult.cultural_references && (
-                    <div className="mb-2">
-                      <strong className="llm-heading">Культурные отсылки:</strong>{' '}
-                      {Array.isArray(llmResult.cultural_references) ? (
-                        <ul className="mb-0" style={{ color: '#f8f9fa' }}>
-                          {llmResult.cultural_references.map((it, i) => {
-                            if (it && typeof it === 'object') {
-                              const title = it.title || it.name || '';
-                              const desc = it.description || it.note || '';
-                              return (
-                                <li key={i}>
-                                  <span className="fw-semibold llm-text">{renderWithQuotes(title || '—')}</span>
-                                  {desc ? <span className="text-muted"> — {renderWithQuotes(desc)}</span> : null}
-                                </li>
-                              );
-                            }
-                            return <li key={i}>{renderWithQuotes(String(it))}</li>;
-                          })}
-                        </ul>
-                      ) : (
-                        <span className="llm-text">{renderWithQuotes(String(llmResult.cultural_references))}</span>
-                      )}
-                    </div>
-                  )}
-                  {/* Collapsible raw JSON with simple syntax highlighting */}
-                  <details className="mt-2">
-                    <summary className="opacity-75 raw-json-toggle" style={{ cursor: 'pointer' }}>Показать сырой ответ (JSON)</summary>
-                    <pre
-                      className="code-block mt-2"
-                      dangerouslySetInnerHTML={{ __html: syntaxHighlight(llmResult) }}
-                    />
-                  </details>
+                <div className="llm-result llm-panel llm-explanation">
+                  {renderExplanation(llmResult)}
+                </div>
+              )}
+            </div>
+          </div>
+        ),
+        document.body
+      )}
+
+      {/* Sentence popups: structure analysis and translation */}
+      {popup && typeof document !== 'undefined' && ReactDOM.createPortal(
+        (
+          <div className="reader-modal-backdrop" onClick={closePopup}>
+            <div className="reader-modal" onClick={(e) => e.stopPropagation()}>
+              <div className="reader-modal-head">
+                <strong>Перевод</strong>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-light"
+                  onClick={closePopup}
+                  aria-label="Закрыть"
+                >
+                  ✖
+                </button>
+              </div>
+              <div className="reader-modal-structure">
+                {popupDecorate ? (
+                  <SentenceStructure
+                    structure={popupStructure}
+                    display={structureDisplay}
+                    chunks={structureChunks}
+                    view="text"
+                  />
+                ) : (
+                  <p className="reader-modal-sentence">{popup.text}</p>
+                )}
+              </div>
+              {popup.loading ? (
+                <div className="reader-modal-empty">Переводим…</div>
+              ) : popup.error ? (
+                <div className="alert alert-danger py-1 mb-0">{popup.error}</div>
+              ) : (
+                <p className="reader-modal-translation">{popup.translation || '—'}</p>
+              )}
+              {structureAnalysis !== 'off' && popupStructure && (
+                <div className="reader-modal-analysis">
+                  <SentenceStructure
+                    structure={popupStructure}
+                    display={structureAnalysis}
+                    chunks={structureChunks}
+                    view="analysis"
+                  />
                 </div>
               )}
             </div>

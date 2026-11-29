@@ -4,7 +4,7 @@ import React from 'react';
  * Отображение синтаксического разбора предложения.
  *
  * display:
- *  - off     — ничего не показываем
+ *  - off     — без разбора (но скобки смысловых групп при chunks)
  *  - colors  — настоящие цвета (браузер)
  *  - emoji   — цветные метки перед фрагментами
  *  - labels  — надстрочные подписи ролей
@@ -16,6 +16,12 @@ import React from 'react';
  *
  * chunks — независимая опция: смысловые группы рисуются квадратными
  * скобками прямо в предложении, вместе с разметкой ролей. Дубля строки нет.
+ *
+ * view:
+ *  - 'all'      — предложение + пояснения (по умолчанию, превью настроек);
+ *  - 'inline'   — только предложение в строку (для ридера);
+ *  - 'text'     — только предложение отдельным абзацем;
+ *  - 'analysis' — только пояснения (дерево/таблица/легенда) для попапа.
  */
 function accentTags(group) {
   return (group.accent || '').split('+').filter(Boolean);
@@ -27,25 +33,29 @@ function accentClassName(group) {
   return tags.map((tag) => `structure-accent-${tag}`).join(' ');
 }
 
-function SentenceStructure({ structure, display, chunks = false }) {
-  if (!structure || !display || display === 'off') {
-    return null;
-  }
+const INLINE_MODES = ['colors', 'emoji', 'labels', 'marks'];
+const ALL_MODES = [
+  'off',
+  'colors',
+  'emoji',
+  'labels',
+  'marks',
+  'qtree',
+  'tree',
+  'table',
+  'table_full',
+];
 
-  // Неизвестный режим не должен ломать предложение: показываем подписи.
-  const mode = [
-    'colors',
-    'emoji',
-    'labels',
-    'marks',
-    'qtree',
-    'tree',
-    'table',
-    'table_full',
-  ].includes(display)
-    ? display
-    : 'labels';
-  const inlineMode = ['colors', 'emoji', 'labels', 'marks'].includes(mode);
+function SentenceStructure({
+  structure,
+  display,
+  chunks = false,
+  view = 'all',
+}) {
+  if (!structure || !display) return null;
+  const mode = ALL_MODES.includes(display) ? display : 'labels';
+  const inlineMode = INLINE_MODES.includes(mode);
+  if (mode === 'off' && !chunks && view !== 'analysis') return null;
 
   const text = structure.sentence || '';
   const groups = structure.groups || [];
@@ -144,32 +154,66 @@ function SentenceStructure({ structure, display, chunks = false }) {
     return nodes;
   };
 
+  const renderLegend = () => {
+    if (!legend.length) return null;
+    return (
+      <p className="structure-legend">
+        {legend.map((item) => {
+          if (inlineMode && mode === 'marks') {
+            return (
+              <span key={item.role} className="structure-legend-item">
+                <span
+                  className={`structure-mark ${accentClassName(item)}`}
+                  title={item.label}
+                >
+                  {item.label}
+                </span>
+              </span>
+            );
+          }
+          if (inlineMode && mode === 'colors') {
+            return (
+              <span key={item.role} className="structure-legend-item">
+                <span style={{ color: item.color }}>●</span> {item.label}
+              </span>
+            );
+          }
+          return (
+            <span key={item.role} className="structure-legend-item">
+              <span className="structure-emoji">{item.emoji}</span> {item.label}
+            </span>
+          );
+        })}
+      </p>
+    );
+  };
+
+  if (view === 'inline') {
+    return <>{renderSegments()}</>;
+  }
+
+  const showText = view !== 'analysis';
+  const showAnalysis = view !== 'text' && view !== 'inline';
+  const showLegend =
+    inlineMode && (view === 'analysis' || mode === 'colors');
+
   return (
     <div className="structure-block">
-      <p className="structure-sentence">{renderSegments()}</p>
-
-      {/* Легенда нужна только для настоящих цветов; эмодзи и акценты
-          пользователь расшифровывает сам. */}
-      {mode === 'colors' && legend.length > 0 && (
-        <p className="structure-legend">
-          {legend.map((item) => (
-            <span key={item.role} className="structure-legend-item">
-              <span className="structure-emoji">{item.emoji}</span>{' '}
-              {item.label}
-            </span>
-          ))}
-        </p>
+      {showText && (
+        <p className="structure-sentence">{renderSegments()}</p>
       )}
 
-      {mode === 'qtree' && (
+      {showAnalysis && showLegend && renderLegend()}
+
+      {showAnalysis && mode === 'qtree' && (
         <pre className="structure-tree">{structure.phrase_tree || '—'}</pre>
       )}
 
-      {mode === 'tree' && (
+      {showAnalysis && mode === 'tree' && (
         <pre className="structure-tree">{structure.tree || '—'}</pre>
       )}
 
-      {mode === 'table' && (
+      {showAnalysis && mode === 'table' && (
         <table className="structure-table">
           <thead>
             <tr>
@@ -188,7 +232,7 @@ function SentenceStructure({ structure, display, chunks = false }) {
         </table>
       )}
 
-      {mode === 'table_full' && (
+      {showAnalysis && mode === 'table_full' && (
         <table className="structure-table">
           <thead>
             <tr>

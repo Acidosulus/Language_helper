@@ -376,6 +376,12 @@ class UserPreference(Base):
     structure_chunks: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
     )
+    # Отдельные настройки отображения для браузерного ридера (не Telegram).
+    web_structure_display: Mapped[Optional[str]] = mapped_column(Text)
+    web_structure_analysis: Mapped[Optional[str]] = mapped_column(Text)
+    web_structure_chunks: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, server_default=func.now()
     )

@@ -15,6 +15,10 @@ class StructurePreferences:
     model: Optional[str]
     display: Optional[str]
     chunks: bool = False
+    # Отдельные настройки браузерного ридера.
+    web_display: Optional[str] = None
+    web_analysis: Optional[str] = None
+    web_chunks: bool = False
 
 
 async def get_preferences(
@@ -27,11 +31,17 @@ async def get_preferences(
     )
     row = result.scalar_one_or_none()
     if row is None:
-        return StructurePreferences(model=None, display=None, chunks=False)
+        return StructurePreferences(
+            model=None, display=None, chunks=False,
+            web_display=None, web_analysis=None, web_chunks=False,
+        )
     return StructurePreferences(
         model=row.structure_model,
         display=row.structure_display,
         chunks=bool(row.structure_chunks),
+        web_display=row.web_structure_display,
+        web_analysis=row.web_structure_analysis,
+        web_chunks=bool(row.web_structure_chunks),
     )
 
 
@@ -42,12 +52,18 @@ async def save_preferences(
     model: Optional[str],
     display: Optional[str],
     chunks: bool = False,
+    web_display: Optional[str] = None,
+    web_analysis: Optional[str] = None,
+    web_chunks: bool = False,
 ) -> StructurePreferences:
     stmt = insert(models.UserPreference).values(
         user_id=user_id,
         structure_model=model,
         structure_display=display,
         structure_chunks=chunks,
+        web_structure_display=web_display,
+        web_structure_analysis=web_analysis,
+        web_structure_chunks=web_chunks,
     )
     await db.execute(
         stmt.on_conflict_do_update(
@@ -56,8 +72,18 @@ async def save_preferences(
                 "structure_model": stmt.excluded.structure_model,
                 "structure_display": stmt.excluded.structure_display,
                 "structure_chunks": stmt.excluded.structure_chunks,
+                "web_structure_display": stmt.excluded.web_structure_display,
+                "web_structure_analysis": stmt.excluded.web_structure_analysis,
+                "web_structure_chunks": stmt.excluded.web_structure_chunks,
                 "updated_at": func.now(),
             },
         )
     )
-    return StructurePreferences(model=model, display=display, chunks=chunks)
+    return StructurePreferences(
+        model=model,
+        display=display,
+        chunks=chunks,
+        web_display=web_display,
+        web_analysis=web_analysis,
+        web_chunks=web_chunks,
+    )

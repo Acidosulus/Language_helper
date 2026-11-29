@@ -1122,6 +1122,13 @@ a:hover {
   color: #9e9e9e;
 }
 
+.settings-subtitle {
+  margin: 0.75rem 0 0.5rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #b0bec5;
+}
+
 .settings-checkbox {
   display: flex;
   align-items: center;
@@ -1267,4 +1274,113 @@ a:hover {
   to {
     transform: rotate(360deg);
   }
+}
+
+/* Reader: sentence popups */
+.reader-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 300000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.reader-modal {
+  width: min(720px, 100%);
+  max-height: 80vh;
+  overflow-y: auto;
+  padding: 1rem 1.25rem;
+  background: #1b1b1f;
+  color: #f1f1f1;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
+.reader-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+
+.reader-modal-sentence {
+  margin-bottom: 0.75rem;
+  color: #ced4da;
+  font-style: italic;
+}
+
+.reader-modal-translation {
+  margin-bottom: 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  font-size: 1.05rem;
+  line-height: 1.5;
+}
+
+.reader-modal-structure {
+  margin-bottom: 0.75rem;
+}
+
+.reader-modal-analysis {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+/* LLM explanation: headings and per-language colouring */
+.llm-explanation {
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: #d8dee9;
+  text-align: left;
+}
+
+.llm-heading-line {
+  margin: 0.5rem 0 0.25rem;
+  font-weight: 700;
+  font-size: 1.02rem;
+  color: #7ee787;
+  text-align: center;
+}
+
+.llm-paragraph {
+  margin: 0.25rem 0;
+  text-align: left;
+}
+
+.llm-bullets {
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 1.25rem;
+  text-align: left;
+}
+
+.llm-bullet {
+  margin: 0.15rem 0;
+}
+
+.llm-bullet-label {
+  font-weight: 600;
+}
+
+/* The label before the first colon acts as a heading inside a bullet. */
+.llm-bullet-label,
+.llm-bullet-label .llm-ru,
+.llm-bullet-label .llm-en {
+  color: #7ee787;
+}
+
+.llm-ru {
+  color: #cfe3ff;
+}
+
+.llm-en {
+  color: #ffd98a;
+}
+
+.reader-modal-empty {
+  color: #adb5bd;
 }

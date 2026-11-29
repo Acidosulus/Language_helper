@@ -2,6 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../App';
 import SentenceStructure from './SentenceStructure';
 
+// Короткие подписи для браузерного селектора отображения.
+const WEB_INLINE_LABELS = {
+  colors: 'Цвета',
+  emoji: 'Метки',
+  marks: 'Акценты',
+};
+
 const POLL_INTERVAL_MS = 3000;
 const STRUCTURE_PREVIEW_TEXT =
   'The old man looked at the sea because it was calm.';
@@ -21,8 +28,11 @@ function AccountSettings() {
 
   const [structureSettings, setStructureSettings] = useState(null);
   const [structureModel, setStructureModel] = useState('');
-  const [structureDisplay, setStructureDisplay] = useState('emoji');
-  const [structureChunks, setStructureChunks] = useState(false);
+  const [telegramDisplay, setTelegramDisplay] = useState('emoji');
+  const [telegramChunks, setTelegramChunks] = useState(false);
+  const [webDisplay, setWebDisplay] = useState('off');
+  const [webAnalysis, setWebAnalysis] = useState('off');
+  const [webChunks, setWebChunks] = useState(false);
   const [structureSaving, setStructureSaving] = useState(false);
   const [structureError, setStructureError] = useState('');
   const [structureSaved, setStructureSaved] = useState(false);
@@ -59,8 +69,11 @@ function AccountSettings() {
       const data = await res.json();
       setStructureSettings(data);
       setStructureModel(data.model || data.default_model || '');
-      setStructureDisplay(data.display || data.default_display || 'emoji');
-      setStructureChunks(!!data.chunks);
+      setTelegramDisplay(data.display || data.default_display || 'emoji');
+      setTelegramChunks(!!data.chunks);
+      setWebDisplay(data.web_display || 'off');
+      setWebAnalysis(data.web_analysis || 'off');
+      setWebChunks(!!data.web_chunks);
     } catch (e) {
       console.error('Failed to load structure settings', e);
       setStructureError('Не удалось загрузить настройки разбора.');
@@ -108,8 +121,11 @@ function AccountSettings() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: structureModel,
-          display: structureDisplay,
-          chunks: structureChunks,
+          display: telegramDisplay,
+          chunks: telegramChunks,
+          web_display: webDisplay,
+          web_analysis: webAnalysis,
+          web_chunks: webChunks,
         }),
       });
       if (!res.ok) {
@@ -119,8 +135,11 @@ function AccountSettings() {
       const data = await res.json();
       setStructureSettings(data);
       setStructureModel(data.model || structureModel);
-      setStructureDisplay(data.display || structureDisplay);
-      setStructureChunks(!!data.chunks);
+      setTelegramDisplay(data.display || telegramDisplay);
+      setTelegramChunks(!!data.chunks);
+      setWebDisplay(data.web_display || webDisplay);
+      setWebAnalysis(data.web_analysis || webAnalysis);
+      setWebChunks(!!data.web_chunks);
       setStructureSaved(true);
       setTimeout(() => setStructureSaved(false), 2000);
     } catch (e) {
@@ -324,38 +343,86 @@ function AccountSettings() {
 
         {structureSettings ? (
           <>
+            <h4 className="settings-subtitle">Telegram (бот)</h4>
             <p className="settings-row">
               <span className="settings-label">Способ отображения</span>
               <select
-                value={structureDisplay}
+                value={telegramDisplay}
                 onChange={(e) => {
-                  setStructureDisplay(e.target.value);
+                  setTelegramDisplay(e.target.value);
                   setStructureSaved(false);
                 }}
               >
-                {structureSettings.displays.map((mode) => (
-                  <option key={mode.id} value={mode.id}>
-                    {mode.label}
-                    {mode.web || mode.id === 'off'
-                      ? ''
-                      : mode.telegram
-                        ? ' (только Telegram)'
-                        : ' (только сайт)'}
-                  </option>
-                ))}
+                {structureSettings.displays
+                  .filter((mode) => mode.telegram || mode.id === 'off')
+                  .map((mode) => (
+                    <option key={mode.id} value={mode.id}>
+                      {mode.label}
+                    </option>
+                  ))}
               </select>
             </p>
             <label className="settings-checkbox">
               <input
                 type="checkbox"
-                checked={structureChunks}
+                checked={telegramChunks}
                 onChange={(e) => {
-                  setStructureChunks(e.target.checked);
+                  setTelegramChunks(e.target.checked);
                   setStructureSaved(false);
                 }}
               />
               Смысловые группы (работает параллельно с любым способом)
             </label>
+
+            <h4 className="settings-subtitle">Браузер (сайт)</h4>
+            <p className="settings-row">
+              <span className="settings-label">Способ отображения</span>
+              <select
+                value={webDisplay}
+                onChange={(e) => {
+                  setWebDisplay(e.target.value);
+                  setStructureSaved(false);
+                }}
+              >
+                {structureSettings.displays
+                  .filter((mode) => mode.web_inline)
+                  .map((mode) => (
+                    <option key={mode.id} value={mode.id}>
+                      {WEB_INLINE_LABELS[mode.id] || mode.label}
+                    </option>
+                  ))}
+              </select>
+            </p>
+            <label className="settings-checkbox">
+              <input
+                type="checkbox"
+                checked={webChunks}
+                onChange={(e) => {
+                  setWebChunks(e.target.checked);
+                  setStructureSaved(false);
+                }}
+              />
+              Смысловые группы (работает параллельно с любым способом)
+            </label>
+            <p className="settings-row">
+              <span className="settings-label">Дополнительное пояснение</span>
+              <select
+                value={webAnalysis}
+                onChange={(e) => {
+                  setWebAnalysis(e.target.value);
+                  setStructureSaved(false);
+                }}
+              >
+                {structureSettings.displays
+                  .filter((mode) => mode.web_analysis)
+                  .map((mode) => (
+                    <option key={mode.id} value={mode.id}>
+                      {mode.label}
+                    </option>
+                  ))}
+              </select>
+            </p>
+
             <p className="settings-row">
               <span className="settings-label">Модель разбора</span>
               <select
@@ -389,12 +456,26 @@ function AccountSettings() {
 
             {previewStructure && (
               <div className="structure-preview">
-                <p className="settings-hint">Пример:</p>
-                <SentenceStructure
-                  structure={previewStructure}
-                  display={structureDisplay}
-                  chunks={structureChunks}
-                />
+                <p className="settings-hint">Пример (браузер):</p>
+                {webDisplay !== 'off' || webChunks ? (
+                  <SentenceStructure
+                    structure={previewStructure}
+                    display={webDisplay}
+                    chunks={webChunks}
+                    view="text"
+                  />
+                ) : (
+                  <p className="structure-sentence">
+                    {previewStructure.sentence}
+                  </p>
+                )}
+                {webAnalysis !== 'off' && (
+                  <SentenceStructure
+                    structure={previewStructure}
+                    display={webAnalysis}
+                    view="analysis"
+                  />
+                )}
               </div>
             )}
           </>

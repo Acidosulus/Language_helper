@@ -125,64 +125,88 @@ _CORE_ROLE: dict[str, str] = {
     "relcl": "clause",
 }
 
+# ``web_inline`` — режим рисует само предложение в браузере; ``web_analysis`` —
+# режим даёт дополнительное пояснение (дерево/таблица) в окне перевода.
 DISPLAY_MODES: list[dict[str, Any]] = [
     {
         "id": "off",
         "label": "Не показывать",
         "web": True,
         "telegram": True,
+        "web_inline": True,
+        "web_analysis": True,
     },
     {
         "id": "colors",
         "label": "Цвета (виджет)",
         "web": True,
         "telegram": True,
+        "web_inline": True,
+        "web_analysis": False,
     },
     {
         "id": "emoji",
         "label": "Цветные метки",
         "web": True,
         "telegram": True,
+        "web_inline": True,
+        "web_analysis": False,
     },
     {
         "id": "labels",
         "label": "Подписи ролей",
         "web": True,
         "telegram": True,
+        "web_inline": True,
+        "web_analysis": False,
     },
     {
         "id": "marks",
         "label": "Акценты без цвета",
         "web": True,
         "telegram": True,
+        "web_inline": True,
+        "web_analysis": False,
     },
     {
         "id": "qtree",
         "label": "Дерево вопросов",
         "web": True,
         "telegram": True,
+        "web_inline": False,
+        "web_analysis": True,
     },
     {
         "id": "tree",
         "label": "Дерево разбора",
         "web": True,
         "telegram": True,
+        "web_inline": False,
+        "web_analysis": True,
     },
     {
         "id": "table",
         "label": "Таблица ролей",
         "web": True,
         "telegram": True,
+        "web_inline": False,
+        "web_analysis": True,
     },
     {
         "id": "table_full",
         "label": "Таблица + перевод",
         "web": True,
         "telegram": True,
+        "web_inline": False,
+        "web_analysis": True,
     },
 ]
 
 DISPLAY_IDS = {item["id"] for item in DISPLAY_MODES}
+WEB_INLINE_IDS = {item["id"] for item in DISPLAY_MODES if item["web_inline"]}
+WEB_ANALYSIS_IDS = {
+    item["id"] for item in DISPLAY_MODES if item["web_analysis"]
+}
 
 _nlp_cache: dict[str, Any] = {}
 

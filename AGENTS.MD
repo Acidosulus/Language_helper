@@ -414,6 +414,44 @@ wsl -e bash -lc "bash -n /mnt/i/Language_helper/api/entrypoint.sh"
   `node_modules/react-dom` (`react-dom-client.production.js`). Поэтому UI
   проверяется после `docker build -f deployment/Dockerfile_nginx` и
   пересоздания контейнера `frontend`.
+- **Браузерный ридер (`BookReader.js`) использует тот же разбор, но со
+  своими настройками.** На странице `/settings` два независимых блока:
+  «Telegram (бот)» и «Браузер (сайт)». В браузере **два селектора**:
+  - «Способ отображения» — как рисуется предложение (`web_structure_display`,
+    только `web_inline`-режимы: off/colors/emoji/labels/marks; подписи
+    «Цвета», «Метки», «Акценты»);
+  - «Дополнительное пояснение» — что показывать в окне перевода
+    (`web_structure_analysis`, только `web_analysis`-режимы: off/qtree/tree/
+    table/table_full). Не влияет на текст в ридере.
+  Плюс галочка `web_structure_chunks`. Миграции `b3c4d5e6f7a8`
+  (`web_structure_display`, `web_structure_chunks`) и `c4d5e6f7a8b9`
+  (`web_structure_analysis`). Telegram — `structure_display` /
+  `structure_chunks`. Модель spaCy общая. Флаги `web_inline`/`web_analysis`
+  отдаются в `displays[]`.
+  Экрана чтения контролов нет: ридер берёт браузерные настройки с сервера
+  (по умолчанию `display=off`). Структуры на видимое окно —
+  `POST /api/book/paragraph/structures` (body `id_book`, `id_paragraph`;
+  возвращает `display`, `analysis`, `chunks`, `structures`; при
+  `analysis == table_full` сервер дополняет переводы фраз).
+  Перевод предложения по клику — `POST /api/book/sentence/translation`
+  (`id_sentence`, кэш `sentence_translations` + DeepSeek).
+  В тексте рисуется только строчная часть (`SentenceStructure view="inline"`),
+  в т.ч. настоящие цвета (`colors`). Кнопка «Разбор предложения» (📖)
+  **удалена**. Попап перевода (🌐) идёт в порядке: английское предложение
+  в разметке (`view="text"`), ниже перевод, затем — если включено —
+  пояснение по второму селектору (`view="analysis"` с
+  `display=web_analysis`) в блоке `.reader-modal-analysis`.
+  LLM-объяснение — кнопка 🧠 (нижняя панель): `renderExplanation`
+  разбирает плоский текст и рисует заголовки (строки, оканчивающиеся на `:`)
+  зелёными (`.llm-heading-line`, `#7ee787`) и по центру; списки — как `<ul>`
+  (метка перед первым `:` тоже зелёная); текст — по левому краю; английские
+  слова красятся `.llm-en`, прочее (русский) — `.llm-ru`.
+  `SentenceStructure` prop `view`: `all` (превью настроек), `inline`, `text`,
+  `analysis`.
+  LLM-разбор идёт через `POST /api/book/sentence/explain` (session auth):
+  контекст книги, кэш `sentence_explanations`, модель DeepSeek
+  (`explain_sentence`, `DEEPSEEK_MODEL=deepseek-flash`). Старый
+  `/api/llm/analyze` на Mistral больше не используется ридером.
 - **Telegram отключил виджеты в production (с 13.11.2026).** `sendWidget`
   отвечает `INPUT_MEDIA_WIDGET_NOT_ALLOWED` обычным ботам даже в личном чате;
   Premium не помогает, заявок на доступ нет

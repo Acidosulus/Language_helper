@@ -59,6 +59,37 @@ class SentenceDTO(BaseModel):
         populate_by_name = True
 
 
+class BookStructuresIn(BaseModel):
+    id_book: int
+    id_paragraph: int
+    model: Optional[str] = None
+
+
+class BookStructuresOut(BaseModel):
+    model: Optional[str] = None
+    display: str = "off"
+    analysis: str = "off"
+    chunks: bool = False
+    structures: dict[int, dict] = Field(default_factory=dict)
+
+
+class BookTranslationIn(BaseModel):
+    id_sentence: int
+
+
+class BookTranslationOut(BaseModel):
+    id_sentence: int
+    translation: Optional[str] = None
+
+
+class BookExplainIn(BaseModel):
+    id_sentence: int
+
+
+class BookExplainOut(BaseModel):
+    explanation: str
+
+
 class BookDTO(BaseModel):
     id_book: Optional[int] = Field(default=None, alias="id_book")
     book_name: str
@@ -238,6 +269,9 @@ class StructureSettingsIn(BaseModel):
     model: Optional[str] = None
     display: Optional[str] = None
     chunks: Optional[bool] = None
+    web_display: Optional[str] = None
+    web_analysis: Optional[str] = None
+    web_chunks: Optional[bool] = None
 
 
 class StructureDisplayOut(BaseModel):
@@ -245,12 +279,17 @@ class StructureDisplayOut(BaseModel):
     label: str
     web: bool
     telegram: bool
+    web_inline: bool = False
+    web_analysis: bool = False
 
 
 class StructureSettingsOut(BaseModel):
     model: Optional[str] = None
     display: Optional[str] = None
     chunks: bool = False
+    web_display: Optional[str] = None
+    web_analysis: Optional[str] = None
+    web_chunks: bool = False
     default_model: Optional[str] = None
     default_display: str = "emoji"
     models: list[str] = Field(default_factory=list)

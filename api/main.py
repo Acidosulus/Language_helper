@@ -1056,6 +1056,20 @@ def _resolve_structure_display(requested: Optional[str]) -> str:
     return DEFAULT_STRUCTURE_DISPLAY
 
 
+def _resolve_web_display(requested: Optional[str]) -> str:
+    """Способ отображения для браузерного ридера (по умолчанию — без разбора)."""
+    if requested in structure_service.WEB_INLINE_IDS:
+        return requested
+    return "off"
+
+
+def _resolve_web_analysis(requested: Optional[str]) -> str:
+    """Дополнительное пояснение в окне перевода (дерево/таблица)."""
+    if requested in structure_service.WEB_ANALYSIS_IDS:
+        return requested
+    return "off"
+
+
 async def _attach_phrase_translations(
     db: AsyncSession,
     sentences: list,
@@ -1248,6 +1262,9 @@ async def get_structure_settings(
         model=_resolve_structure_model(prefs.model),
         display=_resolve_structure_display(prefs.display),
         chunks=prefs.chunks,
+        web_display=_resolve_web_display(prefs.web_display),
+        web_analysis=_resolve_web_analysis(prefs.web_analysis),
+        web_chunks=prefs.web_chunks,
         default_model=structure_service.default_model(),
         default_display=DEFAULT_STRUCTURE_DISPLAY,
         models=structure_service.available_models(),
@@ -1274,6 +1291,16 @@ async def update_structure_settings(
         and payload.display not in structure_service.DISPLAY_IDS
     ):
         raise HTTPException(status_code=400, detail="Unknown display mode")
+    if (
+        payload.web_display is not None
+        and payload.web_display not in structure_service.DISPLAY_IDS
+    ):
+        raise HTTPException(status_code=400, detail="Unknown web display mode")
+    if (
+        payload.web_analysis is not None
+        and payload.web_analysis not in structure_service.WEB_ANALYSIS_IDS
+    ):
+        raise HTTPException(status_code=400, detail="Unknown web analysis mode")
 
     current = await user_preferences.get_preferences(db, current_user.user_id)
     await user_preferences.save_preferences(
@@ -1286,6 +1313,21 @@ async def update_structure_settings(
             else current.display
         ),
         chunks=payload.chunks if payload.chunks is not None else current.chunks,
+        web_display=(
+            payload.web_display
+            if payload.web_display is not None
+            else current.web_display
+        ),
+        web_analysis=(
+            payload.web_analysis
+            if payload.web_analysis is not None
+            else current.web_analysis
+        ),
+        web_chunks=(
+            payload.web_chunks
+            if payload.web_chunks is not None
+            else current.web_chunks
+        ),
     )
     return await get_structure_settings(current_user=current_user, db=db)
 
@@ -1304,6 +1346,168 @@ async def structure_preview(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/book/paragraph/structures",
+    response_model=dto.BookStructuresOut,
+)
+async def book_paragraph_structures(
+    request: Request,
+    payload: dto.BookStructuresIn,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Разбор всех предложений абзаца для браузерного ридера."""
+    user_name = request.session.get("user")
+    if not user_name:
+        raise HTTPException(status_code=401, detail="User not authenticated")
+
+    book = await books.get_book(db, payload.id_book, user_name)
+    if book is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+
+    sentences = await books.get_paragraph(
+        db,
+        id_book=payload.id_book,
+        id_paragraph=payload.id_paragraph,
+        user_name=user_name,
+    )
+    user_id = await users.aget_user_id(db, user_name)
+    prefs = await user_preferences.get_preferences(db, user_id)
+    effective_model = _resolve_structure_model(payload.model or prefs.model)
+    if effective_model is None:
+        raise HTTPException(
+            status_code=503, detail="No structure models installed"
+        )
+
+    structures: dict[int, dict] = {}
+    for sentence in sentences:
+        try:
+            structures[sentence.id_sentence] = await anyio.to_thread.run_sync(
+                structure_service.parse_sentence,
+                sentence.sentence,
+                effective_model,
+            )
+        except (ValueError, RuntimeError) as exc:
+            log.warning("structure failed: %s", exc)
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    display = _resolve_web_display(prefs.web_display)
+    analysis = _resolve_web_analysis(prefs.web_analysis)
+    if analysis == "table_full":
+        await _attach_phrase_translations(db, sentences, structures)
+
+    return dto.BookStructuresOut(
+        model=effective_model,
+        display=display,
+        analysis=analysis,
+        chunks=prefs.web_chunks,
+        structures=structures,
+    )
+
+
+@app.post(
+    "/api/book/sentence/translation",
+    response_model=dto.BookTranslationOut,
+)
+async def book_sentence_translation(
+    request: Request,
+    payload: dto.BookTranslationIn,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Перевод одного предложения для всплывающего окна в ридере."""
+    user_name = request.session.get("user")
+    if not user_name:
+        raise HTTPException(status_code=401, detail="User not authenticated")
+
+    sentence = await books.get_sentence(db, payload.id_sentence, user_name)
+    if sentence is None:
+        raise HTTPException(status_code=404, detail="Sentence not found")
+
+    lang = settings.TRANSLATION_TARGET_LANG
+    cached = await sentence_cache.get_cached_translations(
+        db, [sentence], lang
+    )
+    if sentence.id_sentence in cached:
+        return dto.BookTranslationOut(
+            id_sentence=sentence.id_sentence,
+            translation=cached[sentence.id_sentence],
+        )
+
+    try:
+        result = await translate_sentences(
+            [sentence.sentence], target_lang=lang
+        )
+    except TranslationError as exc:
+        log.warning("translation failed: %s", exc)
+        raise HTTPException(
+            status_code=503, detail=f"Translation unavailable: {exc}"
+        ) from exc
+
+    saved = await sentence_cache.save_translations(
+        db,
+        [sentence],
+        result.translations,
+        lang=lang,
+        provider=result.provider,
+        model=result.model,
+    )
+    return dto.BookTranslationOut(
+        id_sentence=sentence.id_sentence,
+        translation=saved.get(sentence.id_sentence),
+    )
+
+
+@app.post(
+    "/api/book/sentence/explain",
+    response_model=dto.BookExplainOut,
+)
+async def book_sentence_explain(
+    request: Request,
+    payload: dto.BookExplainIn,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """LLM-разбор предложения для браузерного ридера (DeepSeek + кэш)."""
+    user_name = request.session.get("user")
+    if not user_name:
+        raise HTTPException(status_code=401, detail="User not authenticated")
+
+    sentence = await books.get_sentence(db, payload.id_sentence, user_name)
+    if sentence is None:
+        raise HTTPException(status_code=404, detail="Sentence not found")
+
+    book = await books.get_book(db, sentence.id_book, user_name)
+    if book is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+
+    lang = settings.TRANSLATION_TARGET_LANG
+    source_hash = sentence_cache.text_hash(
+        sentence.sentence + "\n" + book.book_name
+    )
+    cached = await sentence_cache.get_cached_explanation(
+        db, sentence.id_sentence, lang, source_hash
+    )
+    if cached:
+        return dto.BookExplainOut(explanation=cached)
+
+    try:
+        result = await explain_sentence(sentence.sentence, book.book_name)
+    except TranslationError as exc:
+        log.warning("explanation failed: %s", exc)
+        raise HTTPException(
+            status_code=503, detail=f"Explanation unavailable: {exc}"
+        ) from exc
+
+    await sentence_cache.save_explanation(
+        db,
+        sentence.id_sentence,
+        lang=lang,
+        source_hash=source_hash,
+        text=result.text,
+        provider=result.provider,
+        model=result.model,
+    )
+    return dto.BookExplainOut(explanation=result.text)
 
 
 @app.get(
