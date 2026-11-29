@@ -20,6 +20,7 @@ from sqlalchemy.exc import OperationalError, DBAPIError
 from db import syllables, books, phrases, models, dto, pages, telegram, users
 from db import preferences as user_preferences
 from db import translations as sentence_cache
+from db import usage as usage_log
 from pydantic import BaseModel
 from io import BytesIO
 import gtts
@@ -28,6 +29,7 @@ import json
 import anyio
 import logging
 import re
+import time
 
 from db.dto import SyllablesInTextIn
 from wooordhunt import parser
@@ -1078,6 +1080,7 @@ def _resolve_web_analysis(requested: Optional[str]) -> str:
 
 async def _attach_phrase_translations(
     db: AsyncSession,
+    user_id: int,
     sentences: list,
     structures: dict[int, dict],
 ) -> None:
@@ -1087,6 +1090,11 @@ async def _attach_phrase_translations(
     фраз не нужен и лишние токены им ни к чему.
     """
     lang = settings.TRANSLATION_TARGET_LANG
+    llm_calls = 0
+    total_ms = 0
+    tokens_in = tokens_out = tokens_reasoning = 0
+    last_model = None
+    last_provider = None
     for sentence in sentences:
         structure = structures.get(sentence.id_sentence) or {}
         phrases = structure.get("phrases") or []
@@ -1108,11 +1116,19 @@ async def _attach_phrase_translations(
         missing = [text for text in texts if text not in translations]
 
         if missing:
+            started = time.perf_counter()
             try:
                 result = await translate_phrases(missing, target_lang=lang)
             except TranslationError as exc:
                 log.warning("phrase translation failed: %s", exc)
             else:
+                llm_calls += 1
+                total_ms += int((time.perf_counter() - started) * 1000)
+                tokens_in += result.usage.input_tokens
+                tokens_out += result.usage.output_tokens
+                tokens_reasoning += result.usage.reasoning_tokens
+                last_model = result.model
+                last_provider = result.provider
                 fresh = dict(zip(missing, result.translations))
                 translations.update(fresh)
                 await sentence_cache.save_phrase_translations(
@@ -1129,6 +1145,19 @@ async def _attach_phrase_translations(
             text = (item.get("text") or "").strip()
             if text in translations:
                 item["translation"] = translations[text]
+
+    if llm_calls:
+        await usage_log.record(
+            db,
+            user_id,
+            "phrase_translation",
+            provider=last_provider,
+            model=last_model,
+            duration_ms=total_ms,
+            input_tokens=tokens_in,
+            output_tokens=tokens_out,
+            reasoning_tokens=tokens_reasoning,
+        )
 
 
 def _require_bot_token(request: Request) -> None:
@@ -1272,6 +1301,7 @@ async def get_structure_settings(
         web_display=_resolve_web_display(prefs.web_display),
         web_analysis=_resolve_web_analysis(prefs.web_analysis),
         web_chunks=prefs.web_chunks,
+        web_click_select=prefs.web_click_select,
         default_model=structure_service.default_model(),
         default_display=DEFAULT_STRUCTURE_DISPLAY,
         models=structure_service.available_models(),
@@ -1345,8 +1375,34 @@ async def update_structure_settings(
             if payload.web_chunks is not None
             else current.web_chunks
         ),
+        web_click_select=(
+            payload.web_click_select
+            if payload.web_click_select is not None
+            else current.web_click_select
+        ),
     )
     return await get_structure_settings(current_user=current_user, db=db)
+
+
+@app.get("/api/account/usage")
+async def get_account_usage(
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    days: int = 30,
+):
+    """Статистика операций пользователя (разбор и запросы к LLM)."""
+    return await usage_log.get_usage_summary(
+        db, current_user.user_id, days=max(1, min(days, 365))
+    )
+
+
+@app.get("/api/account/storage")
+async def get_account_storage(
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Оценка занятого места в БД по видам объектов пользователя."""
+    return await usage_log.get_storage_summary(db, current_user.user_id)
 
 
 @app.post("/api/structure/preview")
@@ -1398,6 +1454,7 @@ async def book_paragraph_structures(
         )
 
     structures: dict[int, dict] = {}
+    parse_started = time.perf_counter()
     for sentence in sentences:
         try:
             structures[sentence.id_sentence] = await anyio.to_thread.run_sync(
@@ -1408,17 +1465,26 @@ async def book_paragraph_structures(
         except (ValueError, RuntimeError) as exc:
             log.warning("structure failed: %s", exc)
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+    await usage_log.record(
+        db,
+        user_id,
+        "structure",
+        provider="spacy",
+        model=effective_model,
+        duration_ms=int((time.perf_counter() - parse_started) * 1000),
+    )
 
     display = _resolve_web_display(prefs.web_display)
     analysis = _resolve_web_analysis(prefs.web_analysis)
     if analysis == "table_full":
-        await _attach_phrase_translations(db, sentences, structures)
+        await _attach_phrase_translations(db, user_id, sentences, structures)
 
     return dto.BookStructuresOut(
         model=effective_model,
         display=display,
         analysis=analysis,
         chunks=prefs.web_chunks,
+        click_select=prefs.web_click_select,
         structures=structures,
     )
 
@@ -1441,6 +1507,7 @@ async def book_sentence_translation(
     if sentence is None:
         raise HTTPException(status_code=404, detail="Sentence not found")
 
+    user_id = await users.aget_user_id(db, user_name)
     lang = settings.TRANSLATION_TARGET_LANG
     cached = await sentence_cache.get_cached_translations(
         db, [sentence], lang
@@ -1452,6 +1519,7 @@ async def book_sentence_translation(
         )
 
     try:
+        started = time.perf_counter()
         result = await translate_sentences(
             [sentence.sentence], target_lang=lang
         )
@@ -1460,6 +1528,17 @@ async def book_sentence_translation(
         raise HTTPException(
             status_code=503, detail=f"Translation unavailable: {exc}"
         ) from exc
+    await usage_log.record(
+        db,
+        user_id,
+        "translation",
+        provider=result.provider,
+        model=result.model,
+        duration_ms=int((time.perf_counter() - started) * 1000),
+        input_tokens=result.usage.input_tokens,
+        output_tokens=result.usage.output_tokens,
+        reasoning_tokens=result.usage.reasoning_tokens,
+    )
 
     saved = await sentence_cache.save_translations(
         db,
@@ -1508,12 +1587,25 @@ async def book_sentence_explain(
         return dto.BookExplainOut(explanation=cached)
 
     try:
+        started = time.perf_counter()
         result = await explain_sentence(sentence.sentence, book.book_name)
     except TranslationError as exc:
         log.warning("explanation failed: %s", exc)
         raise HTTPException(
             status_code=503, detail=f"Explanation unavailable: {exc}"
         ) from exc
+    user_id = await users.aget_user_id(db, user_name)
+    await usage_log.record(
+        db,
+        user_id,
+        "explanation",
+        provider=result.provider,
+        model=result.model,
+        duration_ms=int((time.perf_counter() - started) * 1000),
+        input_tokens=result.usage.input_tokens,
+        output_tokens=result.usage.output_tokens,
+        reasoning_tokens=result.usage.reasoning_tokens,
+    )
 
     await sentence_cache.save_explanation(
         db,
@@ -1630,6 +1722,7 @@ async def translate_telegram_book_paragraph(
 
     if missing:
         try:
+            started = time.perf_counter()
             result = await translate_sentences(
                 [s.sentence for s in missing], target_lang=lang
             )
@@ -1638,6 +1731,18 @@ async def translate_telegram_book_paragraph(
             raise HTTPException(
                 status_code=503, detail=f"Translation unavailable: {exc}"
             ) from exc
+        user_id = await users.aget_user_id(db, user_name)
+        await usage_log.record(
+            db,
+            user_id,
+            "translation",
+            provider=result.provider,
+            model=result.model,
+            duration_ms=int((time.perf_counter() - started) * 1000),
+            input_tokens=result.usage.input_tokens,
+            output_tokens=result.usage.output_tokens,
+            reasoning_tokens=result.usage.reasoning_tokens,
+        )
 
         saved = await sentence_cache.save_translations(
             db,
@@ -1693,6 +1798,7 @@ async def telegram_paragraph_structures(
         )
 
     structures: dict[int, dict] = {}
+    parse_started = time.perf_counter()
     for sentence in sentences:
         try:
             structures[sentence.id_sentence] = await anyio.to_thread.run_sync(
@@ -1703,11 +1809,19 @@ async def telegram_paragraph_structures(
         except (ValueError, RuntimeError) as exc:
             log.warning("structure failed: %s", exc)
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+    await usage_log.record(
+        db,
+        user_id,
+        "structure",
+        provider="spacy",
+        model=effective_model,
+        duration_ms=int((time.perf_counter() - parse_started) * 1000),
+    )
 
     display = _resolve_structure_display(prefs.display)
     analysis = _resolve_structure_analysis(prefs.analysis)
     if analysis == "table_full":
-        await _attach_phrase_translations(db, sentences, structures)
+        await _attach_phrase_translations(db, user_id, sentences, structures)
 
     return dto.TelegramStructuresOut(
         model=effective_model,
@@ -1814,12 +1928,25 @@ async def telegram_sentence_explain(
         return dto.TelegramExplanationOut(explanation=cached)
 
     try:
+        started = time.perf_counter()
         result = await explain_sentence(sentence.sentence, book.book_name)
     except TranslationError as exc:
         log.warning("explanation failed: %s", exc)
         raise HTTPException(
             status_code=503, detail=f"Explanation unavailable: {exc}"
         ) from exc
+    user_id = await users.aget_user_id(db, user_name)
+    await usage_log.record(
+        db,
+        user_id,
+        "explanation",
+        provider=result.provider,
+        model=result.model,
+        duration_ms=int((time.perf_counter() - started) * 1000),
+        input_tokens=result.usage.input_tokens,
+        output_tokens=result.usage.output_tokens,
+        reasoning_tokens=result.usage.reasoning_tokens,
+    )
 
     await sentence_cache.save_explanation(
         db,

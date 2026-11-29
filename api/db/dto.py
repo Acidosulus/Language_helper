@@ -70,6 +70,7 @@ class BookStructuresOut(BaseModel):
     display: str = "off"
     analysis: str = "off"
     chunks: bool = False
+    click_select: bool = False
     structures: dict[int, dict] = Field(default_factory=dict)
 
 
@@ -274,6 +275,7 @@ class StructureSettingsIn(BaseModel):
     web_display: Optional[str] = None
     web_analysis: Optional[str] = None
     web_chunks: Optional[bool] = None
+    web_click_select: Optional[bool] = None
 
 
 class StructureDisplayOut(BaseModel):
@@ -293,6 +295,7 @@ class StructureSettingsOut(BaseModel):
     web_display: Optional[str] = None
     web_analysis: Optional[str] = None
     web_chunks: bool = False
+    web_click_select: bool = False
     default_model: Optional[str] = None
     default_display: str = "emoji"
     models: list[str] = Field(default_factory=list)

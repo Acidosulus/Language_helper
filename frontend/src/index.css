@@ -1,5 +1,6 @@
 html, body, #root {
   height: 100%;
+  background-color: #121212;
 }
 
 body {
@@ -9,7 +10,9 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: #121212; /* dark bg across pages */
+  /* !important: bootstrap.css is imported after this file and would otherwise
+     set body to white, leaving white margins around the dark app. */
+  background-color: #121212 !important;
   color: #f0f0f0; /* light default text */
 }
 

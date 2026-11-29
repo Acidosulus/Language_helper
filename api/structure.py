@@ -323,20 +323,47 @@ def _build_groups(doc, sentence: str) -> list[dict[str, Any]]:
     return groups
 
 
-def _build_tree(doc) -> str:
-    lines: list[str] = []
+def _token_role_label(token) -> str:
+    """Русская подпись токена для дерева (без английских dep-тегов)."""
+    role = _group_role(token)
+    if role:
+        return ROLE_DEFS[role]["label"]
+    return DEP_LABELS_RU.get(token.dep_, token.dep_)
 
-    def role_mark(token) -> str:
-        role = _group_role(token)
-        if role is None:
-            return token.dep_
-        return f"{token.dep_}/{ROLE_DEFS[role]['short']}"
+
+def _build_tree_data(doc) -> dict[str, Any]:
+    """Строит плоское дерево (для Telegram) и строки с ролями (для сайта).
+
+    ``plain`` — текст для ``<pre>`` (Telegram); ``rows`` — список строк,
+    каждая строка — список сегментов ``{text, role, color}``, чтобы фронтенд
+    мог раскрасить слова по ролям.
+    """
+    lines: list[str] = []
+    rows: list[list[dict[str, Any]]] = []
 
     def walk(token, prefix: str, is_last: bool) -> None:
         connector = (
             "" if not prefix and not lines else ("└── " if is_last else "├── ")
         )
-        lines.append(f"{prefix}{connector}{token.text} [{role_mark(token)}]")
+        role = _group_role(token)
+        label = _token_role_label(token)
+        lines.append(f"{prefix}{connector}{token.text} [{label}]")
+
+        segments: list[dict[str, Any]] = []
+        if prefix:
+            segments.append({"text": prefix})
+        if connector:
+            segments.append({"text": connector})
+        segments.append(
+            {
+                "text": token.text,
+                "role": role,
+                "color": ROLE_DEFS[role]["color"] if role else None,
+            }
+        )
+        segments.append({"text": f" [{label}]"})
+        rows.append(segments)
+
         children = list(token.children)
         for index, child in enumerate(children):
             walk(
@@ -346,9 +373,8 @@ def _build_tree(doc) -> str:
             )
 
     for sentence in doc.sents:
-        root = sentence.root
-        walk(root, "", True)
-    return "\n".join(lines)
+        walk(sentence.root, "", True)
+    return {"plain": "\n".join(lines), "rows": rows}
 
 
 # --- Смысловые группы (chunks) и дерево вопросов --------------------------
@@ -814,6 +840,7 @@ def parse_sentence(text: str, model: Optional[str] = None) -> dict[str, Any]:
             "tokens": [],
             "groups": [],
             "tree": "",
+            "tree_rows": [],
             "legend": [],
             "chunks": [],
             "chunk_spans": [],
@@ -861,13 +888,15 @@ def parse_sentence(text: str, model: Optional[str] = None) -> dict[str, Any]:
         for segment in chunks
         if segment.get("type") == "chunk"
     ]
+    tree_data = _build_tree_data(doc)
 
     return {
         "sentence": clean,
         "model": name,
         "tokens": tokens,
         "groups": groups,
-        "tree": _build_tree(doc),
+        "tree": tree_data["plain"],
+        "tree_rows": tree_data["rows"],
         "legend": legend,
         "chunks": chunks,
         "chunk_spans": chunk_spans,

@@ -37,6 +37,7 @@ function BookReader() {
   const [structureDisplay, setStructureDisplay] = useState('off');
   const [structureAnalysis, setStructureAnalysis] = useState('off');
   const [structureChunks, setStructureChunks] = useState(false);
+  const [clickSelect, setClickSelect] = useState(false);
   const [structures, setStructures] = useState({}); // id_sentence -> structure
   const [structuresLoading, setStructuresLoading] = useState(false);
   // Popups: analysis (out-of-text explanations) or sentence translation.
@@ -151,6 +152,9 @@ function BookReader() {
           if (serverDisplay == null && data.display) serverDisplay = data.display;
           if (serverAnalysis == null && data.analysis) serverAnalysis = data.analysis;
           if (serverChunks == null && typeof data.chunks === 'boolean') serverChunks = data.chunks;
+          if (typeof data.click_select === 'boolean') {
+            setClickSelect(data.click_select);
+          }
           Object.entries(data.structures || {}).forEach(([key, value]) => {
             map[Number(key)] = value;
           });
@@ -206,6 +210,15 @@ function BookReader() {
   };
 
   const closePopup = () => setPopup(null);
+
+  useEffect(() => {
+    if (!popup) return undefined;
+    const onKey = (event) => {
+      if (event.key === 'Escape') setPopup(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [popup]);
 
   const cleanupAudioUrl = () => {
     if (audioUrl) {
@@ -723,7 +736,10 @@ function BookReader() {
                   const decorate = Boolean(structure) && (structureDisplay !== 'off' || structureChunks);
                   return (
                     <React.Fragment key={idx}>
-                      <span onClick={handleSentenceClick} style={{ cursor: 'pointer' }}>
+                      <span
+                        onClick={clickSelect ? handleSentenceClick : undefined}
+                        style={{ cursor: clickSelect ? 'pointer' : 'text' }}
+                      >
                         {decorate ? (
                           <SentenceStructure
                             structure={structure}

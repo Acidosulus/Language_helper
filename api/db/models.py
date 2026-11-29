@@ -383,6 +383,9 @@ class UserPreference(Base):
     web_structure_chunks: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
     )
+    web_click_select: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, server_default=func.now()
     )
@@ -403,3 +406,33 @@ class UserIcon(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class UserUsageLog(Base):
+    """Журнал операций пользователя: разбор и запросы к LLM."""
+
+    __tablename__ = "user_usage_log"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False
+    )
+    # structure | translation | phrase_translation | explanation
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    provider: Mapped[Optional[str]] = mapped_column(Text)
+    model: Mapped[Optional[str]] = mapped_column(Text)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    reasoning_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, server_default=func.now()
+    )
+
+    def __repr__(self):
+        return (
+            f"<UserUsageLog(user_id={self.user_id}, kind={self.kind!r}, "
+            f"duration_ms={self.duration_ms})>"
+        )

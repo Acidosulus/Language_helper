@@ -10,7 +10,7 @@ import asyncio
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Sequence
 
 import httpx
@@ -41,10 +41,27 @@ class TranslationError(RuntimeError):
 
 
 @dataclass
+class TokenUsage:
+    """Расход токенов одного или нескольких LLM-запросов."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+
+    def __add__(self, other: "TokenUsage") -> "TokenUsage":
+        return TokenUsage(
+            self.input_tokens + other.input_tokens,
+            self.output_tokens + other.output_tokens,
+            self.reasoning_tokens + other.reasoning_tokens,
+        )
+
+
+@dataclass
 class TranslationResult:
     translations: list[str]
     provider: str
     model: str
+    usage: TokenUsage = field(default_factory=TokenUsage)
 
 
 @dataclass
@@ -52,6 +69,7 @@ class ExplanationResult:
     text: str
     provider: str
     model: str
+    usage: TokenUsage = field(default_factory=TokenUsage)
 
 
 _EXPLAIN_SYSTEM_PROMPT = (
@@ -111,7 +129,7 @@ async def _chat(
     max_tokens: int,
     *,
     json_mode: bool = True,
-) -> str:
+) -> tuple[str, TokenUsage]:
     payload = {
         "model": settings.DEEPSEEK_MODEL,
         "messages": messages,
@@ -137,15 +155,22 @@ async def _chat(
             f"DeepSeek HTTP {response.status_code}: {response.text[:300]}"
         )
     data = response.json()
+    usage_data = data.get("usage") or {}
+    details = usage_data.get("completion_tokens_details") or {}
+    usage = TokenUsage(
+        input_tokens=int(usage_data.get("prompt_tokens") or 0),
+        output_tokens=int(usage_data.get("completion_tokens") or 0),
+        reasoning_tokens=int(details.get("reasoning_tokens") or 0),
+    )
     try:
-        return data["choices"][0]["message"]["content"]
+        return data["choices"][0]["message"]["content"], usage
     except (KeyError, IndexError, TypeError) as exc:
         raise TranslationError(f"Unexpected DeepSeek response: {data}") from exc
 
 
 async def _translate_as_paragraph(
     client: httpx.AsyncClient, sentences: Sequence[str]
-) -> list[str] | None:
+) -> tuple[list[str] | None, TokenUsage]:
     chars = sum(len(sentence) for sentence in sentences)
     payload = json.dumps({"sentences": list(sentences)}, ensure_ascii=False)
     messages = [
@@ -158,14 +183,13 @@ async def _translate_as_paragraph(
             ),
         },
     ]
-    try:
-        raw = await _chat(client, messages, _output_token_budget(chars))
-    except TranslationError:
-        raise
-    return _extract_translations(raw, len(sentences))
+    raw, usage = await _chat(client, messages, _output_token_budget(chars))
+    return _extract_translations(raw, len(sentences)), usage
 
 
-async def _translate_single(client: httpx.AsyncClient, sentence: str) -> str:
+async def _translate_single(
+    client: httpx.AsyncClient, sentence: str
+) -> tuple[str, TokenUsage]:
     payload = json.dumps({"sentences": [sentence]}, ensure_ascii=False)
     messages = [
         {"role": "system", "content": _SYSTEM_PROMPT},
@@ -177,11 +201,11 @@ async def _translate_single(client: httpx.AsyncClient, sentence: str) -> str:
             ),
         },
     ]
-    raw = await _chat(client, messages, _output_token_budget(len(sentence)))
+    raw, usage = await _chat(client, messages, _output_token_budget(len(sentence)))
     parsed = _extract_translations(raw, 1)
     if not parsed:
         raise TranslationError("Model returned no translation")
-    return parsed[0]
+    return parsed[0], usage
 
 
 async def translate_phrases(
@@ -213,12 +237,12 @@ async def translate_phrases(
     async with httpx.AsyncClient(
         timeout=settings.TRANSLATION_TIMEOUT_SECONDS
     ) as client:
-        raw = await _chat(client, messages, _output_token_budget(chars))
+        raw, usage = await _chat(client, messages, _output_token_budget(chars))
 
     parsed = _extract_translations(raw, len(cleaned))
     if parsed is None:
         raise TranslationError("Model returned unexpected phrase translations")
-    return TranslationResult(parsed, "deepseek", settings.DEEPSEEK_MODEL)
+    return TranslationResult(parsed, "deepseek", settings.DEEPSEEK_MODEL, usage)
 
 
 async def translate_sentences(
@@ -243,18 +267,12 @@ async def translate_sentences(
         timeout=settings.TRANSLATION_TIMEOUT_SECONDS
     ) as client:
         if len(cleaned) == 1:
-            return TranslationResult(
-                [await _translate_single(client, cleaned[0])],
-                "deepseek",
-                model,
-            )
+            text, usage = await _translate_single(client, cleaned[0])
+            return TranslationResult([text], "deepseek", model, usage)
 
-        try:
-            paragraph = await _translate_as_paragraph(client, cleaned)
-        except TranslationError:
-            raise
+        paragraph, usage = await _translate_as_paragraph(client, cleaned)
         if paragraph is not None:
-            return TranslationResult(paragraph, "deepseek", model)
+            return TranslationResult(paragraph, "deepseek", model, usage)
 
         # Fallback: количество/содержимое не совпало — переводим по одному.
         log.warning(
@@ -265,14 +283,18 @@ async def translate_sentences(
         )
         semaphore = asyncio.Semaphore(_MAX_PARALLEL_SENTENCES)
 
-        async def translate_one(sentence: str) -> str:
+        async def translate_one(sentence: str) -> tuple[str, TokenUsage]:
             async with semaphore:
                 return await _translate_single(client, sentence)
 
         results = await asyncio.gather(
             *(translate_one(sentence) for sentence in cleaned)
         )
-        return TranslationResult(list(results), "deepseek", model)
+        texts = [text for text, _ in results]
+        total = usage
+        for _, part_usage in results:
+            total = total + part_usage
+        return TranslationResult(texts, "deepseek", model, total)
 
 
 async def explain_sentence(sentence: str, book_name: str) -> ExplanationResult:
@@ -308,9 +330,11 @@ async def explain_sentence(sentence: str, book_name: str) -> ExplanationResult:
     async with httpx.AsyncClient(
         timeout=settings.TRANSLATION_TIMEOUT_SECONDS
     ) as client:
-        raw = await _chat(client, messages, 8000, json_mode=False)
+        raw, usage = await _chat(client, messages, 8000, json_mode=False)
 
     explanation = (raw or "").strip()
     if not explanation:
         raise TranslationError("Model returned no explanation")
-    return ExplanationResult(explanation, "deepseek", settings.DEEPSEEK_MODEL)
+    return ExplanationResult(
+        explanation, "deepseek", settings.DEEPSEEK_MODEL, usage
+    )

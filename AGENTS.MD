@@ -495,3 +495,44 @@ wsl -e bash -lc "bash -n /mnt/i/Language_helper/api/entrypoint.sh"
   `_apply_updates` под локом чата.
 - Фронтенд-рендер разбора — `frontend/src/components/SentenceStructure.js`,
   цвета — CSS-классы/инлайн из `legend`.
+
+## 14. Журнал операций, статистика и хранилище
+
+- Таблица `user_usage_log` (миграция `e6f7a8b9c0d1`): `user_id`, `kind`,
+  `provider`, `model`, `duration_ms`, `input_tokens`, `output_tokens`,
+  `reasoning_tokens`, `created_at`; индекс `(user_id, created_at)`.
+- `kind`: `structure` (spaCy), `translation`, `phrase_translation`,
+  `explanation`. Пишется через `api/db/usage.py:record` из эндпоинтов
+  с `get_db_autocommit`; журнал не должен ломать запрос (try/except).
+- Токены берутся из `usage` ответа DeepSeek в `api/translate.py`:
+  `_chat` возвращает `(content, TokenUsage)`; `TokenUsage` суммируется
+  при fallback-переводах по одному. `duration_ms` меряется в эндпоинте
+  через `time.perf_counter()` (только реальные LLM-вызовы; для разбора —
+  всегда).
+- Статистика: `GET /api/account/usage?days=N` → `overall`, `by_kind`,
+  `by_model`, `daily`. Хранилище: `GET /api/account/storage` — оценка по
+  `pg_column_size(t)` (для аудио — `octet_length(content)`, иначе TOAST
+  скрыл бы объём), без индексов. Оба на `get_current_user`.
+- Фронт: вкладки «Настройки / Статистика / Хранилище» в
+  `AccountSettings.js`, компоненты `UsageStats.js` и `StorageStats.js`
+  (таблицы + простые CSS-графики).
+- **Белые поля по бокам:** `bootstrap.css` грузится после `App.css` и
+  перекрывает `body`; в `index.css` фон задан с `!important`
+  (`background-color:#121212!important`).
+- **Таблицы в тёмной теме:** `.structure-table` и `.usage-table` имеют
+  тёмные ячейки с черезстрочной раскраской (`.nth-child(odd/even)`,
+  тёмный фон разной насыщенности) и светлый текст; превью разбора
+  (`.structure-preview`) — тёмная карточка как в окне перевода.
+- **Настройки разбора сгруппированы**: `.settings-group` для Telegram,
+  браузера и модели; в каждой группе свой блок примера (`StructurePreview`).
+- **`web_click_select`** (миграция `f7a8b9c0d1e2`) — галочка браузера
+  «выделять предложение по клику». Ридер применяет выделение только если
+  она включена; значение отдаётся в `/structures` как `click_select`.
+- **Дерево разбора (`tree`) — только русские подписи** (`_token_role_label`,
+  `ROLE_DEFS[*].label` / `DEP_LABELS_RU`), без английских `nsubj`/`mark`.
+  `parse_sentence` дополнительно отдаёт `tree_rows` — строки из сегментов
+  `{text, role, color}`; сайт раскрашивает слова в дереве по ролям
+  (`SentenceStructure.renderTree`), Telegram — плоский `tree` в `<pre>`.
+- **Цвета в статистике:** точки в «По типу операции» и «По модели» — из одной
+  палитры по `kind`; во вкладке «Хранилище» таблица и гистограмма используют
+  одну палитру по категории. Окно перевода закрывается по Esc.

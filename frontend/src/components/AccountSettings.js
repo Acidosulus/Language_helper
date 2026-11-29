@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../App';
 import SentenceStructure from './SentenceStructure';
+import UsageStats from './UsageStats';
+import StorageStats from './StorageStats';
 
 // Короткие подписи для браузерного селектора отображения.
 const WEB_INLINE_LABELS = {
@@ -8,6 +10,32 @@ const WEB_INLINE_LABELS = {
   emoji: 'Метки',
   marks: 'Акценты',
 };
+
+function StructurePreview({ structure, display, analysis, chunks, label }) {
+  if (!structure) return null;
+  return (
+    <div className="structure-preview">
+      <p className="settings-hint">{label}</p>
+      {display !== 'off' || chunks ? (
+        <SentenceStructure
+          structure={structure}
+          display={display}
+          chunks={chunks}
+          view="text"
+        />
+      ) : (
+        <p className="structure-sentence">{structure.sentence}</p>
+      )}
+      {analysis !== 'off' && (
+        <SentenceStructure
+          structure={structure}
+          display={analysis}
+          view="analysis"
+        />
+      )}
+    </div>
+  );
+}
 
 const POLL_INTERVAL_MS = 3000;
 const STRUCTURE_PREVIEW_TEXT =
@@ -27,6 +55,7 @@ function AccountSettings() {
   const pollRef = useRef(null);
 
   const [structureSettings, setStructureSettings] = useState(null);
+  const [tab, setTab] = useState('settings');
   const [structureModel, setStructureModel] = useState('');
   const [telegramDisplay, setTelegramDisplay] = useState('emoji');
   const [telegramAnalysis, setTelegramAnalysis] = useState('off');
@@ -34,6 +63,7 @@ function AccountSettings() {
   const [webDisplay, setWebDisplay] = useState('off');
   const [webAnalysis, setWebAnalysis] = useState('off');
   const [webChunks, setWebChunks] = useState(false);
+  const [webClickSelect, setWebClickSelect] = useState(false);
   const [structureSaving, setStructureSaving] = useState(false);
   const [structureError, setStructureError] = useState('');
   const [structureSaved, setStructureSaved] = useState(false);
@@ -76,6 +106,7 @@ function AccountSettings() {
       setWebDisplay(data.web_display || 'off');
       setWebAnalysis(data.web_analysis || 'off');
       setWebChunks(!!data.web_chunks);
+      setWebClickSelect(!!data.web_click_select);
     } catch (e) {
       console.error('Failed to load structure settings', e);
       setStructureError('Не удалось загрузить настройки разбора.');
@@ -129,6 +160,7 @@ function AccountSettings() {
           web_display: webDisplay,
           web_analysis: webAnalysis,
           web_chunks: webChunks,
+          web_click_select: webClickSelect,
         }),
       });
       if (!res.ok) {
@@ -144,6 +176,7 @@ function AccountSettings() {
       setWebDisplay(data.web_display || webDisplay);
       setWebAnalysis(data.web_analysis || webAnalysis);
       setWebChunks(!!data.web_chunks);
+      setWebClickSelect(!!data.web_click_select);
       setStructureSaved(true);
       setTimeout(() => setStructureSaved(false), 2000);
     } catch (e) {
@@ -227,8 +260,34 @@ function AccountSettings() {
     <div className="container mt-4 settings-page">
       <h2>Настройки аккаунта</h2>
 
+      <div className="settings-tabs">
+        <button
+          type="button"
+          className={`nav-button ${tab === 'settings' ? '' : 'secondary'}`}
+          onClick={() => setTab('settings')}
+        >
+          Настройки
+        </button>
+        <button
+          type="button"
+          className={`nav-button ${tab === 'usage' ? '' : 'secondary'}`}
+          onClick={() => setTab('usage')}
+        >
+          Статистика
+        </button>
+        <button
+          type="button"
+          className={`nav-button ${tab === 'storage' ? '' : 'secondary'}`}
+          onClick={() => setTab('storage')}
+        >
+          Хранилище
+        </button>
+      </div>
+
       {error && <div className="error">{error}</div>}
 
+      {tab === 'settings' && (
+        <>
       <section className="settings-section">
         <h3>Аккаунт</h3>
         <p className="settings-row">
@@ -347,6 +406,7 @@ function AccountSettings() {
 
         {structureSettings ? (
           <>
+            <div className="settings-group">
             <h4 className="settings-subtitle">Telegram (бот)</h4>
             <p className="settings-row">
               <span className="settings-label">Способ отображения</span>
@@ -395,7 +455,16 @@ function AccountSettings() {
                   ))}
               </select>
             </p>
+              <StructurePreview
+                structure={previewStructure}
+                display={telegramDisplay}
+                analysis={telegramAnalysis}
+                chunks={telegramChunks}
+                label="Пример (Telegram):"
+              />
+            </div>
 
+            <div className="settings-group">
             <h4 className="settings-subtitle">Браузер (сайт)</h4>
             <p className="settings-row">
               <span className="settings-label">Способ отображения</span>
@@ -444,7 +513,30 @@ function AccountSettings() {
                   ))}
               </select>
             </p>
+              <label className="settings-checkbox">
+                <input
+                  type="checkbox"
+                  checked={webClickSelect}
+                  onChange={(e) => {
+                    setWebClickSelect(e.target.checked);
+                    setStructureSaved(false);
+                  }}
+                />
+                Выделять предложение по клику (для копирования)
+              </label>
+              <StructurePreview
+                structure={previewStructure}
+                display={webDisplay}
+                analysis={webAnalysis}
+                chunks={webChunks}
+                label="Пример (браузер):"
+              />
+            </div>
 
+            <div className="settings-group">
+            <h4 className="settings-subtitle">
+              Модель разбора (общая для бота и сайта)
+            </h4>
             <p className="settings-row">
               <span className="settings-label">Модель разбора</span>
               <select
@@ -461,6 +553,7 @@ function AccountSettings() {
                 ))}
               </select>
             </p>
+            </div>
             <div className="settings-actions">
               <button
                 type="button"
@@ -475,36 +568,16 @@ function AccountSettings() {
                     : 'Сохранить настройки разбора'}
               </button>
             </div>
-
-            {previewStructure && (
-              <div className="structure-preview">
-                <p className="settings-hint">Пример (браузер):</p>
-                {webDisplay !== 'off' || webChunks ? (
-                  <SentenceStructure
-                    structure={previewStructure}
-                    display={webDisplay}
-                    chunks={webChunks}
-                    view="text"
-                  />
-                ) : (
-                  <p className="structure-sentence">
-                    {previewStructure.sentence}
-                  </p>
-                )}
-                {webAnalysis !== 'off' && (
-                  <SentenceStructure
-                    structure={previewStructure}
-                    display={webAnalysis}
-                    view="analysis"
-                  />
-                )}
-              </div>
-            )}
           </>
         ) : (
           <p>Загрузка…</p>
         )}
       </section>
+        </>
+      )}
+
+      {tab === 'usage' && <UsageStats apiUrl={apiUrl} />}
+      {tab === 'storage' && <StorageStats apiUrl={apiUrl} />}
     </div>
   );
 }

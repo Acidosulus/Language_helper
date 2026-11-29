@@ -154,6 +154,36 @@ function SentenceStructure({
     return nodes;
   };
 
+  const renderTree = () => {
+    const rows = structure.tree_rows;
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return <pre className="structure-tree">{structure.tree || '—'}</pre>;
+    }
+    return (
+      <pre className="structure-tree">
+        {rows.map((segments, rowIndex) => (
+          <React.Fragment key={`tree-row-${rowIndex}`}>
+            {rowIndex > 0 && '\n'}
+            {segments.map((segment, segIndex) =>
+              segment.role ? (
+                <span
+                  key={`tree-seg-${rowIndex}-${segIndex}`}
+                  style={{ color: segment.color || undefined }}
+                >
+                  {segment.text}
+                </span>
+              ) : (
+                <React.Fragment key={`tree-seg-${rowIndex}-${segIndex}`}>
+                  {segment.text}
+                </React.Fragment>
+              ),
+            )}
+          </React.Fragment>
+        ))}
+      </pre>
+    );
+  };
+
   const renderLegend = () => {
     if (!legend.length) return null;
     return (
@@ -209,9 +239,7 @@ function SentenceStructure({
         <pre className="structure-tree">{structure.phrase_tree || '—'}</pre>
       )}
 
-      {showAnalysis && mode === 'tree' && (
-        <pre className="structure-tree">{structure.tree || '—'}</pre>
-      )}
+      {showAnalysis && mode === 'tree' && renderTree()}
 
       {showAnalysis && mode === 'table' && (
         <table className="structure-table">
