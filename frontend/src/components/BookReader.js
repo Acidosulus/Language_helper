@@ -1035,12 +1035,16 @@ function BookReader() {
       {popup && typeof document !== 'undefined' && ReactDOM.createPortal(
         (
           <div className="reader-modal-backdrop" onClick={closePopup}>
-            <div className="reader-modal" onClick={(e) => e.stopPropagation()} style={{ fontSize: `${fontSize}rem` }}>
+            <div
+              className="reader-modal"
+              onClick={closePopup}
+              style={{ fontSize: `${fontSize}rem` }}
+            >
               <div className="reader-modal-head">
                 <strong>Перевод</strong>
                 <button
                   type="button"
-                  className="btn btn-sm btn-outline-light"
+                  className="btn btn-sm btn-outline-light reader-modal-close"
                   onClick={closePopup}
                   aria-label="Закрыть"
                 >

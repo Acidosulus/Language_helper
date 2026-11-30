@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     DEEPSEEK_MODEL: str = "deepseek-flash"
     TRANSLATION_TARGET_LANG: str = "ru"
     TRANSLATION_TIMEOUT_SECONDS: float = 120.0
+    # Local OPUS-MT (CTranslate2) service, e.g. http://opus-mt:8000.
+    OPUS_MT_URL: Optional[str] = None
 
     # --- Sentence structure (spaCy) ---
     # Comma-separated spaCy models installed in the image; the first is default.

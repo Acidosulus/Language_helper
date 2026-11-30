@@ -47,13 +47,33 @@ services:
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
       STRUCTURE_MODELS: ${STRUCTURE_MODELS:-en_core_web_sm,en_core_web_md}
+      OPUS_MT_URL: ${OPUS_MT_URL:-http://opus-mt:8000}
     ports:
       - "${DEV_API_PORT}:8000"
     depends_on:
       db:
         condition: service_healthy
+      opus-mt:
+        condition: service_started
     networks:
       - lang-helper-dev-net
+
+  opus-mt:
+    image: language-helper-opus:latest
+    container_name: lang-helper-dev-opus
+    restart: unless-stopped
+    networks:
+      - lang-helper-dev-net
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
 
   bot:
     image: language-helper-bot:latest

@@ -57,6 +57,7 @@ function AccountSettings() {
   const [structureSettings, setStructureSettings] = useState(null);
   const [tab, setTab] = useState('settings');
   const [structureModel, setStructureModel] = useState('');
+  const [translationModel, setTranslationModel] = useState('deepseek');
   const [telegramDisplay, setTelegramDisplay] = useState('emoji');
   const [telegramAnalysis, setTelegramAnalysis] = useState('off');
   const [telegramChunks, setTelegramChunks] = useState(false);
@@ -100,6 +101,7 @@ function AccountSettings() {
       const data = await res.json();
       setStructureSettings(data);
       setStructureModel(data.model || data.default_model || '');
+      setTranslationModel(data.translation_model || 'deepseek');
       setTelegramDisplay(data.display || data.default_display || 'emoji');
       setTelegramAnalysis(data.analysis || 'off');
       setTelegramChunks(!!data.chunks);
@@ -154,6 +156,7 @@ function AccountSettings() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: structureModel,
+          translation_model: translationModel,
           display: telegramDisplay,
           analysis: telegramAnalysis,
           chunks: telegramChunks,
@@ -170,6 +173,7 @@ function AccountSettings() {
       const data = await res.json();
       setStructureSettings(data);
       setStructureModel(data.model || structureModel);
+      setTranslationModel(data.translation_model || translationModel);
       setTelegramDisplay(data.display || telegramDisplay);
       setTelegramAnalysis(data.analysis || telegramAnalysis);
       setTelegramChunks(!!data.chunks);
@@ -553,6 +557,28 @@ function AccountSettings() {
                 ))}
               </select>
             </p>
+            </div>
+
+            <div className="settings-group">
+              <h4 className="settings-subtitle">
+                Перевод (общий для бота и сайта)
+              </h4>
+              <p className="settings-row">
+                <span className="settings-label">Модель перевода</span>
+                <select
+                  value={translationModel}
+                  onChange={(e) => {
+                    setTranslationModel(e.target.value);
+                    setStructureSaved(false);
+                  }}
+                >
+                  <option value="deepseek">DeepSeek Flash (облако)</option>
+                  <option value="opus">OPUS-MT (локально)</option>
+                </select>
+              </p>
+              <p className="settings-hint">
+                Объяснение предложения всегда использует облачную DeepSeek.
+              </p>
             </div>
             <div className="settings-actions">
               <button

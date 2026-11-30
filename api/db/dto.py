@@ -285,6 +285,7 @@ class StructureSettingsIn(BaseModel):
     web_analysis: Optional[str] = None
     web_chunks: Optional[bool] = None
     web_click_select: Optional[bool] = None
+    translation_model: Optional[str] = None
 
 
 class StructureDisplayOut(BaseModel):
@@ -305,6 +306,7 @@ class StructureSettingsOut(BaseModel):
     web_analysis: Optional[str] = None
     web_chunks: bool = False
     web_click_select: bool = False
+    translation_model: Optional[str] = None
     default_model: Optional[str] = None
     default_display: str = "emoji"
     models: list[str] = Field(default_factory=list)

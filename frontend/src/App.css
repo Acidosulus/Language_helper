@@ -1349,6 +1349,16 @@ a:hover {
   margin-bottom: 0.5rem;
 }
 
+.reader-modal-close {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
 .reader-modal-sentence {
   margin-bottom: 0.75rem;
   color: #ced4da;

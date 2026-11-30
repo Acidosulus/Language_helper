@@ -11,6 +11,7 @@ REMOTE_DIR="${REMOTE_DIR:-/home/acidos/lang-helper}"
 API_IMAGE="${API_IMAGE:-language-helper-api:latest}"
 NGINX_IMAGE="${NGINX_IMAGE:-lang-helper-nginx:latest}"
 BOT_IMAGE="${BOT_IMAGE:-language-helper-bot:latest}"
+OPUS_IMAGE="${OPUS_IMAGE:-language-helper-opus:latest}"
 MKCERT_BIN="${MKCERT_BIN:-/mnt/c/ProgramData/chocolatey/bin/mkcert.exe}"
 CERT_HOSTS="${CERT_HOSTS:-192.168.0.19 localhost 127.0.0.1 ::1}"
 
@@ -40,27 +41,30 @@ if [[ ! -f deployment/certs/server.pem || ! -f deployment/certs/server-key.pem ]
   fi
 fi
 
-echo "==> [1/7] Building API image ($API_IMAGE)"
+echo "==> [1/8] Building API image ($API_IMAGE)"
 docker build -f deployment/Dockerfile_api -t "$API_IMAGE" .
 
-echo "==> [2/7] Building nginx/frontend image ($NGINX_IMAGE)"
+echo "==> [2/8] Building nginx/frontend image ($NGINX_IMAGE)"
 docker build -f deployment/Dockerfile_nginx -t "$NGINX_IMAGE" .
 
-echo "==> [3/7] Building bot image ($BOT_IMAGE)"
+echo "==> [3/8] Building bot image ($BOT_IMAGE)"
 docker build -f deployment/Dockerfile_bot -t "$BOT_IMAGE" .
 
-echo "==> [4/7] Preparing remote directories"
+echo "==> [4/8] Building opus-mt image ($OPUS_IMAGE)"
+docker build -f translation_service/Dockerfile -t "$OPUS_IMAGE" .
+
+echo "==> [5/8] Preparing remote directories"
 ssh "${SSH_OPTS[@]}" "$SSH_HOST" "mkdir -p '$REMOTE_DIR/pgdata' '$REMOTE_DIR/pgsock'"
 
-echo "==> [5/7] Transferring images"
-docker save "$API_IMAGE" "$NGINX_IMAGE" "$BOT_IMAGE" | gzip -1 | \
+echo "==> [6/8] Transferring images"
+docker save "$API_IMAGE" "$NGINX_IMAGE" "$BOT_IMAGE" "$OPUS_IMAGE" | gzip -1 | \
   ssh "${SSH_OPTS[@]}" "$SSH_HOST" "gunzip | docker load"
 
-echo "==> [6/7] Transferring compose files"
+echo "==> [7/8] Transferring compose files"
 scp "${SSH_OPTS[@]}" deployment/docker-compose.remote.yml "$SSH_HOST:$REMOTE_DIR/docker-compose.yml"
 scp "${SSH_OPTS[@]}" deployment/.env.remote "$SSH_HOST:$REMOTE_DIR/.env"
 
-echo "==> [7/7] Starting stack"
+echo "==> [8/8] Starting stack"
 ssh "${SSH_OPTS[@]}" "$SSH_HOST" "cd '$REMOTE_DIR' && docker compose up -d"
 
 echo "==> Done. Open https://192.168.0.19:8443"

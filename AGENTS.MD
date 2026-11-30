@@ -602,10 +602,37 @@ Windows-представление текущего репозитория.
   `/book/paragraph/structures` больше **не** подтягивает переводы фраз
   (отдаёт `phrases` без `translation`). При открытии окна перевода ридер
   отправляет `POST /api/book/sentence/phrase-translations` `{id_sentence,
-  phrases}` для одного предложения (кэш + DeepSeek + запись `phrase_translation`
-  в usage) и подмешивает ответ в таблицу. В боте по-прежнему
+  phrases}` для одного предложения (кэш + выбранная модель перевода + запись
+  `phrase_translation` в usage) и подмешивает ответ в таблицу. В боте по-прежнему
   `_attach_phrase_translations` для всего абзаца (сообщение неизменяемо).
   Пока идёт ленивый перевод фраз, в окне показывается «Перевод фраз…»;
   пустой ответ не кешируется в состоянии, чтобы был повтор при следующем
   открытии. Скобки смысловых групп в браузере — серые
   (`.structure-bracket`, `#8a8f98`), не в цвет роли.
+
+## 15. Перевод: DeepSeek и локальный OPUS-MT
+
+- Настройка `user_preferences.translation_model` (миграция `g8b9c0d1e2f3`),
+  значения `deepseek` | `opus`, **общая для бота и сайта**. Выбирается на
+  `/settings` в блоке «Перевод». По умолчанию `deepseek`.
+- Маршрутизация в `api/translate.py`: `translate_sentences(...)` и
+  `translate_phrases(...)` принимают `backend`. При `opus` — HTTP-вызов
+  локального сервиса (`settings.OPUS_MT_URL`, по умолчанию
+  `http://opus-mt:8000`) через `_translate_opus`; токенов нет (usage нули),
+  provider `opus`, model `opus-mt-en-ru`. Объяснение всегда DeepSeek.
+  Все эндпоинты переводов (веб и Telegram, включая фразы) читают prefs и
+  передают backend.
+- **Сервис** — `translation_service/`: FastAPI + CTranslate2 (int8) +
+  `Helsinki-NLP/opus-mt-en-ru`. Dockerfile в два этапа: на `build`
+  ставится torch (CPU), запускается `ct2-transformers-converter` с
+  `--copy_files source.spm target.spm`; в runtime — только ctranslate2,
+  sentencepiece, модель. CPU, без GPU.
+- **Критично:** Marian требует `</s>` в конце исходных токенов. Без него
+  модель не останавливается и выдаёт дегенеративные повторы. В `app.py`:
+  `src.encode(text, out_type=str) + ["</s>"]`, затем `translate_batch`,
+  декодировать `target.spm`.
+- Compose: сервис `opus-mt` (образ `language-helper-opus:latest`) в
+  dev/remote; у api `OPUS_MT_URL` и `depends_on: opus-mt` (service_started).
+  `deploy_remote.sh` собирает и отправляет 4 образа (api, nginx, bot, opus).
+- Сборка OPUS-образа долгая (torch + конвертация модели), но слои
+  кешируются: при изменении только `app.py` пересборка ~20 с.

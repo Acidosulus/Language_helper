@@ -1078,11 +1078,22 @@ def _resolve_web_analysis(requested: Optional[str]) -> str:
     return "off"
 
 
+TRANSLATION_MODELS = {"deepseek", "opus"}
+
+
+def _resolve_translation_model(requested: Optional[str]) -> str:
+    """Модель перевода: облачный DeepSeek или локальный OPUS-MT."""
+    if requested in TRANSLATION_MODELS:
+        return requested
+    return "deepseek"
+
+
 async def _translate_phrases_for_sentence(
     db: AsyncSession,
     user_id: int,
     sentence,
     phrases: list[str],
+    backend: str = "deepseek",
 ) -> dict[str, str]:
     """Переводит фразы одного предложения (кэш + LLM), с учётом расхода."""
     lang = settings.TRANSLATION_TARGET_LANG
@@ -1102,7 +1113,9 @@ async def _translate_phrases_for_sentence(
     if missing:
         started = time.perf_counter()
         try:
-            result = await translate_phrases(missing, target_lang=lang)
+            result = await translate_phrases(
+                missing, target_lang=lang, backend=backend
+            )
         except TranslationError as exc:
             log.warning("phrase translation failed: %s", exc)
         else:
@@ -1136,6 +1149,7 @@ async def _attach_phrase_translations(
     user_id: int,
     sentences: list,
     structures: dict[int, dict],
+    backend: str = "deepseek",
 ) -> None:
     """Дополняет смысловые группы переводами (LLM + кэш в БД).
 
@@ -1171,7 +1185,9 @@ async def _attach_phrase_translations(
         if missing:
             started = time.perf_counter()
             try:
-                result = await translate_phrases(missing, target_lang=lang)
+                result = await translate_phrases(
+                    missing, target_lang=lang, backend=backend
+                )
             except TranslationError as exc:
                 log.warning("phrase translation failed: %s", exc)
             else:
@@ -1355,6 +1371,7 @@ async def get_structure_settings(
         web_analysis=_resolve_web_analysis(prefs.web_analysis),
         web_chunks=prefs.web_chunks,
         web_click_select=prefs.web_click_select,
+        translation_model=_resolve_translation_model(prefs.translation_model),
         default_model=structure_service.default_model(),
         default_display=DEFAULT_STRUCTURE_DISPLAY,
         models=structure_service.available_models(),
@@ -1396,6 +1413,11 @@ async def update_structure_settings(
         and payload.web_analysis not in structure_service.WEB_ANALYSIS_IDS
     ):
         raise HTTPException(status_code=400, detail="Unknown web analysis mode")
+    if (
+        payload.translation_model is not None
+        and payload.translation_model not in TRANSLATION_MODELS
+    ):
+        raise HTTPException(status_code=400, detail="Unknown translation model")
 
     current = await user_preferences.get_preferences(db, current_user.user_id)
     await user_preferences.save_preferences(
@@ -1432,6 +1454,11 @@ async def update_structure_settings(
             payload.web_click_select
             if payload.web_click_select is not None
             else current.web_click_select
+        ),
+        translation_model=(
+            payload.translation_model
+            if payload.translation_model is not None
+            else current.translation_model
         ),
     )
     return await get_structure_settings(current_user=current_user, db=db)
@@ -1559,6 +1586,8 @@ async def book_sentence_translation(
         raise HTTPException(status_code=404, detail="Sentence not found")
 
     user_id = await users.aget_user_id(db, user_name)
+    prefs = await user_preferences.get_preferences(db, user_id)
+    backend = _resolve_translation_model(prefs.translation_model)
     lang = settings.TRANSLATION_TARGET_LANG
     cached = await sentence_cache.get_cached_translations(
         db, [sentence], lang
@@ -1572,7 +1601,7 @@ async def book_sentence_translation(
     try:
         started = time.perf_counter()
         result = await translate_sentences(
-            [sentence.sentence], target_lang=lang
+            [sentence.sentence], target_lang=lang, backend=backend
         )
     except TranslationError as exc:
         log.warning("translation failed: %s", exc)
@@ -1626,8 +1655,13 @@ async def book_sentence_phrase_translations(
         raise HTTPException(status_code=404, detail="Sentence not found")
 
     user_id = await users.aget_user_id(db, user_name)
+    prefs = await user_preferences.get_preferences(db, user_id)
     translations = await _translate_phrases_for_sentence(
-        db, user_id, sentence, payload.phrases
+        db,
+        user_id,
+        sentence,
+        payload.phrases,
+        backend=_resolve_translation_model(prefs.translation_model),
     )
     return dto.PhraseTranslationsOut(translations=translations)
 
@@ -1794,6 +1828,9 @@ async def translate_telegram_book_paragraph(
     if not sentences:
         return dto.TelegramTranslationsOut()
 
+    user_id = await users.aget_user_id(db, user_name)
+    prefs = await user_preferences.get_preferences(db, user_id)
+    backend = _resolve_translation_model(prefs.translation_model)
     lang = settings.TRANSLATION_TARGET_LANG
     cached = await sentence_cache.get_cached_translations(db, sentences, lang)
     missing = [s for s in sentences if s.id_sentence not in cached]
@@ -1802,7 +1839,9 @@ async def translate_telegram_book_paragraph(
         try:
             started = time.perf_counter()
             result = await translate_sentences(
-                [s.sentence for s in missing], target_lang=lang
+                [s.sentence for s in missing],
+                target_lang=lang,
+                backend=backend,
             )
         except TranslationError as exc:
             log.warning("translation failed: %s", exc)
@@ -1899,7 +1938,13 @@ async def telegram_paragraph_structures(
     display = _resolve_structure_display(prefs.display)
     analysis = _resolve_structure_analysis(prefs.analysis)
     if analysis == "table_full":
-        await _attach_phrase_translations(db, user_id, sentences, structures)
+        await _attach_phrase_translations(
+            db,
+            user_id,
+            sentences,
+            structures,
+            backend=_resolve_translation_model(prefs.translation_model),
+        )
 
     return dto.TelegramStructuresOut(
         model=effective_model,

@@ -21,6 +21,8 @@ class StructurePreferences:
     web_analysis: Optional[str] = None
     web_chunks: bool = False
     web_click_select: bool = False
+    # deepseek | opus (общая для бота и сайта)
+    translation_model: Optional[str] = None
 
 
 async def get_preferences(
@@ -36,7 +38,7 @@ async def get_preferences(
         return StructurePreferences(
             model=None, display=None, chunks=False, analysis=None,
             web_display=None, web_analysis=None, web_chunks=False,
-            web_click_select=False,
+            web_click_select=False, translation_model=None,
         )
     return StructurePreferences(
         model=row.structure_model,
@@ -47,6 +49,7 @@ async def get_preferences(
         web_analysis=row.web_structure_analysis,
         web_chunks=bool(row.web_structure_chunks),
         web_click_select=bool(row.web_click_select),
+        translation_model=row.translation_model,
     )
 
 
@@ -62,6 +65,7 @@ async def save_preferences(
     web_analysis: Optional[str] = None,
     web_chunks: bool = False,
     web_click_select: bool = False,
+    translation_model: Optional[str] = None,
 ) -> StructurePreferences:
     stmt = insert(models.UserPreference).values(
         user_id=user_id,
@@ -73,6 +77,7 @@ async def save_preferences(
         web_structure_analysis=web_analysis,
         web_structure_chunks=web_chunks,
         web_click_select=web_click_select,
+        translation_model=translation_model,
     )
     await db.execute(
         stmt.on_conflict_do_update(
@@ -86,6 +91,7 @@ async def save_preferences(
                 "web_structure_analysis": stmt.excluded.web_structure_analysis,
                 "web_structure_chunks": stmt.excluded.web_structure_chunks,
                 "web_click_select": stmt.excluded.web_click_select,
+                "translation_model": stmt.excluded.translation_model,
                 "updated_at": func.now(),
             },
         )
@@ -99,4 +105,5 @@ async def save_preferences(
         web_analysis=web_analysis,
         web_chunks=web_chunks,
         web_click_select=web_click_select,
+        translation_model=translation_model,
     )

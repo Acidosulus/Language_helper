@@ -208,8 +208,44 @@ async def _translate_single(
     return parsed[0], usage
 
 
+async def _translate_opus(
+    texts: Sequence[str], *, target_lang: str
+) -> TranslationResult:
+    """Перевод через локальный OPUS-MT (CTranslate2) сервис."""
+    url = (settings.OPUS_MT_URL or "").strip()
+    if not url:
+        raise TranslationError("OPUS_MT_URL is not set")
+    payload = {"texts": list(texts), "target": target_lang}
+    try:
+        async with httpx.AsyncClient(
+            timeout=settings.TRANSLATION_TIMEOUT_SECONDS
+        ) as client:
+            response = await client.post(
+                f"{url.rstrip('/')}/translate", json=payload
+            )
+    except httpx.HTTPError as exc:
+        raise TranslationError(f"OPUS request failed: {exc}") from exc
+
+    if response.status_code >= 400:
+        raise TranslationError(
+            f"OPUS HTTP {response.status_code}: {response.text[:300]}"
+        )
+    data = response.json()
+    translations = data.get("translations") or []
+    if len(translations) != len(texts) or not all(
+        isinstance(item, str) and item.strip() for item in translations
+    ):
+        raise TranslationError("OPUS returned unexpected translations")
+    return TranslationResult(
+        [item.strip() for item in translations], "opus", "opus-mt-en-ru"
+    )
+
+
 async def translate_phrases(
-    phrases: Sequence[str], *, target_lang: str | None = None
+    phrases: Sequence[str],
+    *,
+    target_lang: str | None = None,
+    backend: str = "deepseek",
 ) -> TranslationResult:
     """Переводит смысловые группы одного предложения (для таблицы)."""
     lang = target_lang or settings.TRANSLATION_TARGET_LANG
@@ -219,6 +255,8 @@ async def translate_phrases(
     cleaned = [phrase.strip() for phrase in phrases]
     if not cleaned:
         return TranslationResult([], "deepseek", settings.DEEPSEEK_MODEL)
+    if backend == "opus":
+        return await _translate_opus(cleaned, target_lang=lang)
     if not settings.DEEPSEEK_API_KEY:
         raise TranslationError("DEEPSEEK_API_KEY is not set")
 
@@ -246,7 +284,10 @@ async def translate_phrases(
 
 
 async def translate_sentences(
-    sentences: Sequence[str], *, target_lang: str | None = None
+    sentences: Sequence[str],
+    *,
+    target_lang: str | None = None,
+    backend: str = "deepseek",
 ) -> TranslationResult:
     """Переводит предложения абзаца, сохраняя порядок и количество.
 
@@ -259,6 +300,8 @@ async def translate_sentences(
     cleaned = [sentence.strip() for sentence in sentences]
     if not cleaned:
         return TranslationResult([], "deepseek", settings.DEEPSEEK_MODEL)
+    if backend == "opus":
+        return await _translate_opus(cleaned, target_lang=lang)
     if not settings.DEEPSEEK_API_KEY:
         raise TranslationError("DEEPSEEK_API_KEY is not set")
 
