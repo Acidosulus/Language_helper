@@ -1349,6 +1349,12 @@ a:hover {
   margin-bottom: 0.5rem;
 }
 
+.reader-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 .reader-modal-close {
   min-width: 2.75rem;
   min-height: 2.75rem;

@@ -1042,14 +1042,50 @@ function BookReader() {
             >
               <div className="reader-modal-head">
                 <strong>Перевод</strong>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline-light reader-modal-close"
-                  onClick={closePopup}
-                  aria-label="Закрыть"
-                >
-                  ✖
-                </button>
+                <div className="reader-modal-actions">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-light reader-modal-close"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      playSentenceTTS(popup.text);
+                    }}
+                    disabled={ttsLoading}
+                    title="Озвучить предложение"
+                    aria-label="Озвучить"
+                  >
+                    {ttsLoading ? '…' : '🔊'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-light reader-modal-close"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      const target = {
+                        id_sentence: popup.sentenceId,
+                        sentence: popup.text,
+                      };
+                      setPopup(null);
+                      analyzeSentence(target);
+                    }}
+                    disabled={llmLoading}
+                    title="Объяснить предложение (LLM)"
+                    aria-label="Объяснить"
+                  >
+                    {llmLoading ? '…' : '🧠'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-light reader-modal-close"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      closePopup();
+                    }}
+                    aria-label="Закрыть"
+                  >
+                    ✖
+                  </button>
+                </div>
               </div>
               <div className="reader-modal-structure">
                 {popupDecorate ? (
