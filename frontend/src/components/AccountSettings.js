@@ -65,6 +65,8 @@ function AccountSettings() {
   const [webAnalysis, setWebAnalysis] = useState('off');
   const [webChunks, setWebChunks] = useState(false);
   const [webClickSelect, setWebClickSelect] = useState(false);
+  const [webReadingEffects, setWebReadingEffects] = useState(false);
+  const [webClickUnderline, setWebClickUnderline] = useState(false);
   const [structureSaving, setStructureSaving] = useState(false);
   const [structureError, setStructureError] = useState('');
   const [structureSaved, setStructureSaved] = useState(false);
@@ -109,6 +111,8 @@ function AccountSettings() {
       setWebAnalysis(data.web_analysis || 'off');
       setWebChunks(!!data.web_chunks);
       setWebClickSelect(!!data.web_click_select);
+      setWebReadingEffects(!!data.web_reading_effects);
+      setWebClickUnderline(!!data.web_click_underline);
     } catch (e) {
       console.error('Failed to load structure settings', e);
       setStructureError('Не удалось загрузить настройки разбора.');
@@ -164,6 +168,8 @@ function AccountSettings() {
           web_analysis: webAnalysis,
           web_chunks: webChunks,
           web_click_select: webClickSelect,
+          web_reading_effects: webReadingEffects,
+          web_click_underline: webClickUnderline,
         }),
       });
       if (!res.ok) {
@@ -181,6 +187,8 @@ function AccountSettings() {
       setWebAnalysis(data.web_analysis || webAnalysis);
       setWebChunks(!!data.web_chunks);
       setWebClickSelect(!!data.web_click_select);
+      setWebReadingEffects(!!data.web_reading_effects);
+      setWebClickUnderline(!!data.web_click_underline);
       setStructureSaved(true);
       setTimeout(() => setStructureSaved(false), 2000);
     } catch (e) {
@@ -527,6 +535,28 @@ function AccountSettings() {
                   }}
                 />
                 Выделять предложение по клику (для копирования)
+              </label>
+              <label className="settings-checkbox">
+                <input
+                  type="checkbox"
+                  checked={webReadingEffects}
+                  onChange={(e) => {
+                    setWebReadingEffects(e.target.checked);
+                    setStructureSaved(false);
+                  }}
+                />
+                Эффекты чтения (искры на словах и подсветка при наведении)
+              </label>
+              <label className="settings-checkbox">
+                <input
+                  type="checkbox"
+                  checked={webClickUnderline}
+                  onChange={(e) => {
+                    setWebClickUnderline(e.target.checked);
+                    setStructureSaved(false);
+                  }}
+                />
+                Подчёркивать предложение по клику (волнистой чертой)
               </label>
               <StructurePreview
                 structure={previewStructure}

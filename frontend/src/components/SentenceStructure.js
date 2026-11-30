@@ -51,6 +51,7 @@ function SentenceStructure({
   display,
   chunks = false,
   view = 'all',
+  sparkleWords = false,
 }) {
   if (!structure || !display) return null;
   const mode = ALL_MODES.includes(display) ? display : 'labels';
@@ -60,6 +61,19 @@ function SentenceStructure({
   const text = structure.sentence || '';
   const groups = structure.groups || [];
   const legend = structure.legend || [];
+
+  const wrapWords = (value) => {
+    if (!sparkleWords) return value;
+    return value.split(/(\s+)/).map((part, index) =>
+      /\S/.test(part) ? (
+        <span key={`w-${index}`} className="reading-word">
+          {part}
+        </span>
+      ) : (
+        <React.Fragment key={`s-${index}`}>{part}</React.Fragment>
+      ),
+    );
+  };
 
   const renderSegments = () => {
     const rawSpans =
@@ -92,12 +106,13 @@ function SentenceStructure({
       const right = points[i + 1];
       if (right <= left) continue;
       const piece = text.slice(left, right);
+      const content = wrapWords(piece);
       let group = null;
       if (inlineMode) {
         group = groups.find((g) => (g.start ?? 0) <= left && left < (g.end ?? 0));
       }
 
-      let node = piece;
+      let node = content;
       if (group) {
         if (mode === 'colors') {
           node = (
@@ -106,7 +121,7 @@ function SentenceStructure({
               style={{ color: group.color }}
               title={group.label}
             >
-              {piece}
+              {content}
             </span>
           );
         } else if (mode === 'emoji') {
@@ -119,7 +134,7 @@ function SentenceStructure({
                   </span>{' '}
                 </>
               )}
-              {piece}
+              {content}
             </>
           );
         } else if (mode === 'marks') {
@@ -128,13 +143,13 @@ function SentenceStructure({
               className={`structure-mark ${accentClassName(group)}`}
               title={group.label}
             >
-              {piece}
+              {content}
             </span>
           );
         } else {
           node = (
             <>
-              {piece}
+              {content}
               {right === (group.end ?? 0) && (
                 <sup className="structure-label">{group.short}</sup>
               )}

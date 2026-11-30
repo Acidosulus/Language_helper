@@ -386,6 +386,12 @@ class UserPreference(Base):
     web_click_select: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
     )
+    web_reading_effects: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
+    web_click_underline: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
     # Общая для бота и сайта модель перевода: deepseek | opus.
     translation_model: Mapped[Optional[str]] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(

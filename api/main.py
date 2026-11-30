@@ -1371,6 +1371,8 @@ async def get_structure_settings(
         web_analysis=_resolve_web_analysis(prefs.web_analysis),
         web_chunks=prefs.web_chunks,
         web_click_select=prefs.web_click_select,
+        web_reading_effects=prefs.web_reading_effects,
+        web_click_underline=prefs.web_click_underline,
         translation_model=_resolve_translation_model(prefs.translation_model),
         default_model=structure_service.default_model(),
         default_display=DEFAULT_STRUCTURE_DISPLAY,
@@ -1454,6 +1456,16 @@ async def update_structure_settings(
             payload.web_click_select
             if payload.web_click_select is not None
             else current.web_click_select
+        ),
+        web_reading_effects=(
+            payload.web_reading_effects
+            if payload.web_reading_effects is not None
+            else current.web_reading_effects
+        ),
+        web_click_underline=(
+            payload.web_click_underline
+            if payload.web_click_underline is not None
+            else current.web_click_underline
         ),
         translation_model=(
             payload.translation_model
@@ -1563,6 +1575,8 @@ async def book_paragraph_structures(
         analysis=analysis,
         chunks=prefs.web_chunks,
         click_select=prefs.web_click_select,
+        reading_effects=prefs.web_reading_effects,
+        click_underline=prefs.web_click_underline,
         structures=structures,
     )
 

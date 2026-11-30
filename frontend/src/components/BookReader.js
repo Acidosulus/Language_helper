@@ -3,6 +3,20 @@ import ReactDOM from 'react-dom';
 import { useParams, Link } from 'react-router-dom';
 import SentenceStructure from './SentenceStructure';
 
+// Wraps each word in a span so it can be highlighted on hover (translation popup).
+const wrapWordsForGlow = (text) => {
+  if (!text) return text;
+  return text.split(/(\s+)/).map((part, index) =>
+    /\S/.test(part) ? (
+      <span key={`gw-${index}`} className="reading-word">
+        {part}
+      </span>
+    ) : (
+      <React.Fragment key={`gs-${index}`}>{part}</React.Fragment>
+    ),
+  );
+};
+
 function BookReader() {
   const { id_book } = useParams();
   const apiUrl = process.env.REACT_APP_API_URL;
@@ -38,6 +52,10 @@ function BookReader() {
   const [structureAnalysis, setStructureAnalysis] = useState('off');
   const [structureChunks, setStructureChunks] = useState(false);
   const [clickSelect, setClickSelect] = useState(false);
+  const [readingEffects, setReadingEffects] = useState(false);
+  const [clickUnderline, setClickUnderline] = useState(false);
+  // Only one sentence can be underlined at a time.
+  const [underlinedId, setUnderlinedId] = useState(null);
   // Reading layout prefs (per device, stored in localStorage).
   // contentWidth: max width of the reading block in pixels (bigger = less margin).
   const [contentWidth, setContentWidth] = useState(1200);
@@ -77,6 +95,15 @@ function BookReader() {
     } catch (err) {
       // no-op if selection API not available
       // console.warn('Selection failed', err);
+    }
+  };
+
+  const handleSentenceInteraction = (e, idSentence) => {
+    if (clickSelect) handleSentenceClick(e);
+    if (clickUnderline && idSentence != null) {
+      // Toggle: clicking the underlined sentence removes the underline;
+      // clicking another sentence moves it there.
+      setUnderlinedId((prev) => (prev === idSentence ? null : idSentence));
     }
   };
 
@@ -161,6 +188,12 @@ function BookReader() {
           if (typeof data.click_select === 'boolean') {
             setClickSelect(data.click_select);
           }
+          if (typeof data.reading_effects === 'boolean') {
+            setReadingEffects(data.reading_effects);
+          }
+          if (typeof data.click_underline === 'boolean') {
+            setClickUnderline(data.click_underline);
+          }
           Object.entries(data.structures || {}).forEach(([key, value]) => {
             map[Number(key)] = value;
           });
@@ -177,6 +210,41 @@ function BookReader() {
     };
     loadStructures();
   }, [paragraphs, apiUrl, id_book]);
+
+  // Occasional sparkle on random words (disabled for reduced motion)
+  // and only when reading effects are enabled in settings.
+  useEffect(() => {
+    if (!readingEffects) return undefined;
+    if (typeof window === 'undefined' || !paragraphs.length) return undefined;
+    const reduceMotion =
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) return undefined;
+
+    let alive = true;
+    let timer = null;
+    const sparkle = () => {
+      if (!alive) return;
+      const words = document.querySelectorAll('.reading-area .reading-word');
+      if (words.length) {
+        const count = 1 + Math.floor(Math.random() * 3);
+        for (let i = 0; i < count; i += 1) {
+          const el = words[Math.floor(Math.random() * words.length)];
+          if (!el) continue;
+          el.classList.add('reader-sparkle');
+          window.setTimeout(() => {
+            el.classList.remove('reader-sparkle');
+          }, 1600);
+        }
+      }
+      timer = window.setTimeout(sparkle, 3000 + Math.random() * 5000);
+    };
+    timer = window.setTimeout(sparkle, 2000 + Math.random() * 3000);
+    return () => {
+      alive = false;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [paragraphs, readingEffects]);
 
   const openTranslation = async (sentence) => {
     const id = sentence.id_sentence;
@@ -896,7 +964,7 @@ function BookReader() {
         <div className="text-muted mb-2">Loading paragraphs...</div>
       )}
 
-      <div className="reading-area">
+      <div className={`reading-area${readingEffects ? ' reading-effects' : ''}`}>
         {paragraphs.map((p) => (
           <div key={p.id_paragraph} className="card mb-3">
             <div className="card-body">
@@ -907,9 +975,16 @@ function BookReader() {
                   return (
                     <React.Fragment key={idx}>
                       <span
-                        onClick={clickSelect ? handleSentenceClick : undefined}
+                        onClick={
+                          clickSelect || clickUnderline
+                            ? (e) => handleSentenceInteraction(e, s.id_sentence)
+                            : undefined
+                        }
+                        className={
+                          underlinedId === s.id_sentence ? 'sentence-clicked' : undefined
+                        }
                         style={{
-                          cursor: clickSelect ? 'pointer' : 'text',
+                          cursor: clickSelect || clickUnderline ? 'pointer' : 'text',
                           fontSize: `${fontSize}rem`,
                         }}
                       >
@@ -919,6 +994,7 @@ function BookReader() {
                             display={structureDisplay}
                             chunks={structureChunks}
                             view="inline"
+                            sparkleWords={readingEffects}
                           />
                         ) : (
                           renderSentence(s.sentence, `${p.id_paragraph}-${idx}-`)
@@ -1094,9 +1170,10 @@ function BookReader() {
                     display={structureDisplay}
                     chunks={structureChunks}
                     view="text"
+                    sparkleWords
                   />
                 ) : (
-                  <p className="reader-modal-sentence">{popup.text}</p>
+                  <p className="reader-modal-sentence">{wrapWordsForGlow(popup.text)}</p>
                 )}
               </div>
               {popup.loading ? (
