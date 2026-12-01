@@ -1373,6 +1373,12 @@ async def get_structure_settings(
         web_click_select=prefs.web_click_select,
         web_reading_effects=prefs.web_reading_effects,
         web_click_underline=prefs.web_click_underline,
+        web_sparkle_count=prefs.web_sparkle_count,
+        web_sparkle_interval=prefs.web_sparkle_interval,
+        web_sparkle_duration=prefs.web_sparkle_duration,
+        web_sparkle_brightness=prefs.web_sparkle_brightness,
+        web_hover_duration=prefs.web_hover_duration,
+        web_hover_brightness=prefs.web_hover_brightness,
         translation_model=_resolve_translation_model(prefs.translation_model),
         default_model=structure_service.default_model(),
         default_display=DEFAULT_STRUCTURE_DISPLAY,
@@ -1466,6 +1472,36 @@ async def update_structure_settings(
             payload.web_click_underline
             if payload.web_click_underline is not None
             else current.web_click_underline
+        ),
+        web_sparkle_count=(
+            max(1, min(8, payload.web_sparkle_count))
+            if payload.web_sparkle_count is not None
+            else current.web_sparkle_count
+        ),
+        web_sparkle_interval=(
+            max(0.5, min(60.0, payload.web_sparkle_interval))
+            if payload.web_sparkle_interval is not None
+            else current.web_sparkle_interval
+        ),
+        web_sparkle_duration=(
+            max(0.2, min(10.0, payload.web_sparkle_duration))
+            if payload.web_sparkle_duration is not None
+            else current.web_sparkle_duration
+        ),
+        web_sparkle_brightness=(
+            max(10, min(100, payload.web_sparkle_brightness))
+            if payload.web_sparkle_brightness is not None
+            else current.web_sparkle_brightness
+        ),
+        web_hover_duration=(
+            max(0.05, min(3.0, payload.web_hover_duration))
+            if payload.web_hover_duration is not None
+            else current.web_hover_duration
+        ),
+        web_hover_brightness=(
+            max(10, min(100, payload.web_hover_brightness))
+            if payload.web_hover_brightness is not None
+            else current.web_hover_brightness
         ),
         translation_model=(
             payload.translation_model
@@ -1577,6 +1613,12 @@ async def book_paragraph_structures(
         click_select=prefs.web_click_select,
         reading_effects=prefs.web_reading_effects,
         click_underline=prefs.web_click_underline,
+        sparkle_count=prefs.web_sparkle_count,
+        sparkle_interval=prefs.web_sparkle_interval,
+        sparkle_duration=prefs.web_sparkle_duration,
+        sparkle_brightness=prefs.web_sparkle_brightness,
+        hover_duration=prefs.web_hover_duration,
+        hover_brightness=prefs.web_hover_brightness,
         structures=structures,
     )
 

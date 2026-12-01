@@ -609,22 +609,31 @@ Windows-представление текущего репозитория.
   пустой ответ не кешируется в состоянии, чтобы был повтор при следующем
   открытии. Скобки смысловых групп в браузере — серые
   (`.structure-bracket`, `#8a8f98`), не в цвет роли.
-- **Эффекты чтения и подчёркивание по клику** (миграция `h9c0d1e2f3a4`,
-  `web_reading_effects`, `web_click_underline`) — две галочки в блоке
-  «Браузер (сайт)». Значения отдаются в `/structures` как `reading_effects`
-  и `click_underline`. Эффекты включают редкие искры на случайных словах
-  (`.reader-sparkle`, каждые 3–8 с, 1–3 слова на 1.6 с) и плавную подсветку
-  слова при наведении (`.reading-area.reading-effects .reading-word:hover`,
-  `text-shadow` + `color`, переход 0.45 с); уважается
+- **Эффекты чтения и подчёркивание по клику** (миграции `h9c0d1e2f3a4` и
+  `i0d1e2f3a4b5`, `web_reading_effects`, `web_click_underline` и шесть
+  параметров `web_sparkle_*`/`web_hover_*`) — галочки и ползунки в блоке
+  «Браузер (сайт)». Значения отдаются в `/structures` как `reading_effects`,
+  `click_underline`, `sparkle_count`, `sparkle_interval`, `sparkle_duration`,
+  `sparkle_brightness`, `hover_duration`, `hover_brightness` (PUT
+  `/settings/structure` клампит диапазоны). Эффекты включают искры на
+  случайных словах (`.reader-sparkle`, количество/пауза/длительность из
+  настроек, джиттер ±40 % от средней паузы) и плавную подсветку слова при
+  наведении (`.reading-area.reading-effects .reading-word:hover`).
+  Параметры применяются через CSS-переменные на `<html>`:
+  `--sparkle-a1/--sparkle-a2`, `--sparkle-duration`,
+  `--hover-a1/--hover-a2`, `--hover-duration`; уважается
   `prefers-reduced-motion`. При включённом `click_underline` клик по
   предложению переключает класс `.sentence-clicked`
   (`text-decoration: underline wavy #7ee787`); подчёркнуто может быть
   **только одно предложение** — состояние `underlinedId` (клик по другому
   переносит подчёркивание, повторный клик снимает его). Такая же подсветка
   слов при наведении работает и в окне перевода предложения (`.reader-modal
-  .reading-word`, слова оборачиваются `wrapWordsForGlow`), независимо от
-  галочки эффектов. Слова оборачиваются в `<span class="reading-word">`
-  только когда эффекты включены.
+  .reading-word`), независимо от галочки эффектов. В этой же карточке
+  подсвечиваются **слова на изучении** (`study-word`, жёлтый `#fff3cd`):
+  `SentenceStructure` принимает `studyMap`, а неструктурированный текст
+  рисуется через `renderSentence(..., { glow: true })`.
+- Слова оборачиваются в `<span class="reading-word">` только когда эффекты
+  включены (кроме окна перевода, где они нужны для подсветки).
 
 ## 15. Перевод: DeepSeek и локальный OPUS-MT
 

@@ -1,6 +1,7 @@
 from sqlalchemy import (
     Boolean,
     Integer,
+    Float,
     Text,
     String,
     ForeignKey,
@@ -391,6 +392,25 @@ class UserPreference(Base):
     )
     web_click_underline: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
+    )
+    # Настройки эффектов чтения (искры и подсветка при наведении).
+    web_sparkle_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="2"
+    )
+    web_sparkle_interval: Mapped[float] = mapped_column(
+        Float, nullable=False, server_default="5"
+    )
+    web_sparkle_duration: Mapped[float] = mapped_column(
+        Float, nullable=False, server_default="1.6"
+    )
+    web_sparkle_brightness: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="100"
+    )
+    web_hover_duration: Mapped[float] = mapped_column(
+        Float, nullable=False, server_default="0.45"
+    )
+    web_hover_brightness: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="100"
     )
     # Общая для бота и сайта модель перевода: deepseek | opus.
     translation_model: Mapped[Optional[str]] = mapped_column(Text)

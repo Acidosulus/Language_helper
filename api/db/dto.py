@@ -73,6 +73,12 @@ class BookStructuresOut(BaseModel):
     click_select: bool = False
     reading_effects: bool = False
     click_underline: bool = False
+    sparkle_count: int = 2
+    sparkle_interval: float = 5.0
+    sparkle_duration: float = 1.6
+    sparkle_brightness: int = 100
+    hover_duration: float = 0.45
+    hover_brightness: int = 100
     structures: dict[int, dict] = Field(default_factory=dict)
 
 
@@ -289,6 +295,12 @@ class StructureSettingsIn(BaseModel):
     web_click_select: Optional[bool] = None
     web_reading_effects: Optional[bool] = None
     web_click_underline: Optional[bool] = None
+    web_sparkle_count: Optional[int] = None
+    web_sparkle_interval: Optional[float] = None
+    web_sparkle_duration: Optional[float] = None
+    web_sparkle_brightness: Optional[int] = None
+    web_hover_duration: Optional[float] = None
+    web_hover_brightness: Optional[int] = None
     translation_model: Optional[str] = None
 
 
@@ -312,6 +324,12 @@ class StructureSettingsOut(BaseModel):
     web_click_select: bool = False
     web_reading_effects: bool = False
     web_click_underline: bool = False
+    web_sparkle_count: int = 2
+    web_sparkle_interval: float = 5.0
+    web_sparkle_duration: float = 1.6
+    web_sparkle_brightness: int = 100
+    web_hover_duration: float = 0.45
+    web_hover_brightness: int = 100
     translation_model: Optional[str] = None
     default_model: Optional[str] = None
     default_display: str = "emoji"

@@ -54,6 +54,13 @@ function BookReader() {
   const [clickSelect, setClickSelect] = useState(false);
   const [readingEffects, setReadingEffects] = useState(false);
   const [clickUnderline, setClickUnderline] = useState(false);
+  // Tuning for the reading effects (configured on /settings).
+  const [sparkleCount, setSparkleCount] = useState(2);
+  const [sparkleInterval, setSparkleInterval] = useState(5);
+  const [sparkleDuration, setSparkleDuration] = useState(1.6);
+  const [sparkleBrightness, setSparkleBrightness] = useState(100);
+  const [hoverDuration, setHoverDuration] = useState(0.45);
+  const [hoverBrightness, setHoverBrightness] = useState(100);
   // Only one sentence can be underlined at a time.
   const [underlinedId, setUnderlinedId] = useState(null);
   // Reading layout prefs (per device, stored in localStorage).
@@ -194,6 +201,12 @@ function BookReader() {
           if (typeof data.click_underline === 'boolean') {
             setClickUnderline(data.click_underline);
           }
+          if (typeof data.sparkle_count === 'number') setSparkleCount(data.sparkle_count);
+          if (typeof data.sparkle_interval === 'number') setSparkleInterval(data.sparkle_interval);
+          if (typeof data.sparkle_duration === 'number') setSparkleDuration(data.sparkle_duration);
+          if (typeof data.sparkle_brightness === 'number') setSparkleBrightness(data.sparkle_brightness);
+          if (typeof data.hover_duration === 'number') setHoverDuration(data.hover_duration);
+          if (typeof data.hover_brightness === 'number') setHoverBrightness(data.hover_brightness);
           Object.entries(data.structures || {}).forEach(([key, value]) => {
             map[Number(key)] = value;
           });
@@ -211,6 +224,28 @@ function BookReader() {
     loadStructures();
   }, [paragraphs, apiUrl, id_book]);
 
+  // Expose effect tuning as CSS custom properties (used by sparkle/hover CSS).
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const root = document.documentElement;
+    const sparkleScale = Math.max(10, Math.min(100, sparkleBrightness)) / 100;
+    const hoverScale = Math.max(10, Math.min(100, hoverBrightness)) / 100;
+    root.style.setProperty('--sparkle-a1', String((0.95 * sparkleScale).toFixed(3)));
+    root.style.setProperty('--sparkle-a2', String((0.5 * sparkleScale).toFixed(3)));
+    root.style.setProperty('--sparkle-duration', `${sparkleDuration}s`);
+    root.style.setProperty('--hover-a1', String((0.55 * hoverScale).toFixed(3)));
+    root.style.setProperty('--hover-a2', String((0.35 * hoverScale).toFixed(3)));
+    root.style.setProperty('--hover-duration', `${hoverDuration}s`);
+    return () => {
+      root.style.removeProperty('--sparkle-a1');
+      root.style.removeProperty('--sparkle-a2');
+      root.style.removeProperty('--sparkle-duration');
+      root.style.removeProperty('--hover-a1');
+      root.style.removeProperty('--hover-a2');
+      root.style.removeProperty('--hover-duration');
+    };
+  }, [sparkleBrightness, sparkleDuration, hoverBrightness, hoverDuration]);
+
   // Occasional sparkle on random words (disabled for reduced motion)
   // and only when reading effects are enabled in settings.
   useEffect(() => {
@@ -227,24 +262,27 @@ function BookReader() {
       if (!alive) return;
       const words = document.querySelectorAll('.reading-area .reading-word');
       if (words.length) {
-        const count = 1 + Math.floor(Math.random() * 3);
+        const count = Math.max(1, Math.round(sparkleCount));
         for (let i = 0; i < count; i += 1) {
           const el = words[Math.floor(Math.random() * words.length)];
           if (!el) continue;
           el.classList.add('reader-sparkle');
           window.setTimeout(() => {
             el.classList.remove('reader-sparkle');
-          }, 1600);
+          }, Math.max(200, sparkleDuration * 1000));
         }
       }
-      timer = window.setTimeout(sparkle, 3000 + Math.random() * 5000);
+      // Jitter around the configured average interval.
+      const base = Math.max(0.5, sparkleInterval) * 1000;
+      timer = window.setTimeout(sparkle, base * (0.6 + Math.random() * 0.8));
     };
-    timer = window.setTimeout(sparkle, 2000 + Math.random() * 3000);
+    const firstDelay = Math.max(0.5, sparkleInterval) * 1000;
+    timer = window.setTimeout(sparkle, firstDelay * (0.4 + Math.random() * 0.6));
     return () => {
       alive = false;
       if (timer) window.clearTimeout(timer);
     };
-  }, [paragraphs, readingEffects]);
+  }, [paragraphs, readingEffects, sparkleCount, sparkleInterval, sparkleDuration]);
 
   const openTranslation = async (sentence) => {
     const id = sentence.id_sentence;
@@ -592,25 +630,38 @@ function BookReader() {
 
   // Helpers to highlight study words in a sentence
   const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const renderSentence = (text, keyPrefix = '') => {
+  const renderSentence = (text, keyPrefix = '', opts = {}) => {
+    const glow = !!opts.glow;
     if (!text) return null;
     const words = Object.keys(studyMap || {});
-    if (!words.length) return text;
+    if (!words.length && !glow) return text;
     // Build regex to match any of the study words with unicode letter boundaries
     const patterns = words
       .sort((a, b) => b.length - a.length)
       .map((w) => escapeRegex(w));
     // Fallback to simple word boundary. Note: \b is imperfect for non-latin, but acceptable here.
-    const re = new RegExp(`(${patterns.join('|')})`, 'gi');
+    const re = patterns.length ? new RegExp(`(${patterns.join('|')})`, 'gi') : null;
     const out = [];
+    const pushPlain = (slice, key) => {
+      if (!slice) return;
+      if (glow) {
+        out.push(
+          <React.Fragment key={`${keyPrefix}${key}`}>
+            {wrapWordsForGlow(slice)}
+          </React.Fragment>,
+        );
+      } else {
+        out.push(slice);
+      }
+    };
     let lastIndex = 0;
     let idx = 0;
     let m;
-    while ((m = re.exec(text)) !== null) {
+    while (re && (m = re.exec(text)) !== null) {
       const start = m.index;
       const end = start + m[0].length;
       if (start > lastIndex) {
-        out.push(text.slice(lastIndex, start));
+        pushPlain(text.slice(lastIndex, start), `p-${idx}`);
       }
       const raw = m[0];
       const key = String(raw).toLowerCase();
@@ -621,7 +672,7 @@ function BookReader() {
       out.push(
         <span
           key={`${keyPrefix}hl-${idx}-${start}`}
-          className="study-word"
+          className={glow ? 'study-word reading-word' : 'study-word'}
           title={title || undefined}
           style={{ color: '#fff3cd' }}
         >
@@ -631,7 +682,7 @@ function BookReader() {
       idx += 1;
       lastIndex = end;
     }
-    if (lastIndex < text.length) out.push(text.slice(lastIndex));
+    if (lastIndex < text.length) pushPlain(text.slice(lastIndex), `p-end`);
     return out;
   };
 
@@ -1171,9 +1222,12 @@ function BookReader() {
                     chunks={structureChunks}
                     view="text"
                     sparkleWords
+                    studyMap={studyMap}
                   />
                 ) : (
-                  <p className="reader-modal-sentence">{wrapWordsForGlow(popup.text)}</p>
+                  <p className="reader-modal-sentence">
+                    {renderSentence(popup.text, 'popup-', { glow: true })}
+                  </p>
                 )}
               </div>
               {popup.loading ? (

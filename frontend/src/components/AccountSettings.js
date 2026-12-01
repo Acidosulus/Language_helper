@@ -67,6 +67,12 @@ function AccountSettings() {
   const [webClickSelect, setWebClickSelect] = useState(false);
   const [webReadingEffects, setWebReadingEffects] = useState(false);
   const [webClickUnderline, setWebClickUnderline] = useState(false);
+  const [sparkleCount, setSparkleCount] = useState(2);
+  const [sparkleInterval, setSparkleInterval] = useState(5);
+  const [sparkleDuration, setSparkleDuration] = useState(1.6);
+  const [sparkleBrightness, setSparkleBrightness] = useState(100);
+  const [hoverDuration, setHoverDuration] = useState(0.45);
+  const [hoverBrightness, setHoverBrightness] = useState(100);
   const [structureSaving, setStructureSaving] = useState(false);
   const [structureError, setStructureError] = useState('');
   const [structureSaved, setStructureSaved] = useState(false);
@@ -113,6 +119,12 @@ function AccountSettings() {
       setWebClickSelect(!!data.web_click_select);
       setWebReadingEffects(!!data.web_reading_effects);
       setWebClickUnderline(!!data.web_click_underline);
+      setSparkleCount(data.web_sparkle_count ?? 2);
+      setSparkleInterval(data.web_sparkle_interval ?? 5);
+      setSparkleDuration(data.web_sparkle_duration ?? 1.6);
+      setSparkleBrightness(data.web_sparkle_brightness ?? 100);
+      setHoverDuration(data.web_hover_duration ?? 0.45);
+      setHoverBrightness(data.web_hover_brightness ?? 100);
     } catch (e) {
       console.error('Failed to load structure settings', e);
       setStructureError('Не удалось загрузить настройки разбора.');
@@ -170,6 +182,12 @@ function AccountSettings() {
           web_click_select: webClickSelect,
           web_reading_effects: webReadingEffects,
           web_click_underline: webClickUnderline,
+          web_sparkle_count: Number(sparkleCount),
+          web_sparkle_interval: Number(sparkleInterval),
+          web_sparkle_duration: Number(sparkleDuration),
+          web_sparkle_brightness: Number(sparkleBrightness),
+          web_hover_duration: Number(hoverDuration),
+          web_hover_brightness: Number(hoverBrightness),
         }),
       });
       if (!res.ok) {
@@ -189,6 +207,12 @@ function AccountSettings() {
       setWebClickSelect(!!data.web_click_select);
       setWebReadingEffects(!!data.web_reading_effects);
       setWebClickUnderline(!!data.web_click_underline);
+      setSparkleCount(data.web_sparkle_count ?? 2);
+      setSparkleInterval(data.web_sparkle_interval ?? 5);
+      setSparkleDuration(data.web_sparkle_duration ?? 1.6);
+      setSparkleBrightness(data.web_sparkle_brightness ?? 100);
+      setHoverDuration(data.web_hover_duration ?? 0.45);
+      setHoverBrightness(data.web_hover_brightness ?? 100);
       setStructureSaved(true);
       setTimeout(() => setStructureSaved(false), 2000);
     } catch (e) {
@@ -558,6 +582,98 @@ function AccountSettings() {
                 />
                 Подчёркивать предложение по клику (волнистой чертой)
               </label>
+              <div className={`settings-effects${webReadingEffects ? '' : ' settings-effects-muted'}`}>
+                <p className="settings-row">
+                  <span className="settings-label">Слов за вспышку</span>
+                  <input
+                    type="range"
+                    min="1"
+                    max="8"
+                    step="1"
+                    value={sparkleCount}
+                    onChange={(e) => {
+                      setSparkleCount(Number(e.target.value));
+                      setStructureSaved(false);
+                    }}
+                  />
+                  <span className="settings-value">{sparkleCount}</span>
+                </p>
+                <p className="settings-row">
+                  <span className="settings-label">Пауза между вспышками</span>
+                  <input
+                    type="range"
+                    min="1"
+                    max="20"
+                    step="1"
+                    value={sparkleInterval}
+                    onChange={(e) => {
+                      setSparkleInterval(Number(e.target.value));
+                      setStructureSaved(false);
+                    }}
+                  />
+                  <span className="settings-value">{sparkleInterval} с</span>
+                </p>
+                <p className="settings-row">
+                  <span className="settings-label">Длительность вспышки</span>
+                  <input
+                    type="range"
+                    min="0.4"
+                    max="4"
+                    step="0.2"
+                    value={sparkleDuration}
+                    onChange={(e) => {
+                      setSparkleDuration(Number(e.target.value));
+                      setStructureSaved(false);
+                    }}
+                  />
+                  <span className="settings-value">{Number(sparkleDuration).toFixed(1)} с</span>
+                </p>
+                <p className="settings-row">
+                  <span className="settings-label">Яркость вспышек</span>
+                  <input
+                    type="range"
+                    min="10"
+                    max="100"
+                    step="10"
+                    value={sparkleBrightness}
+                    onChange={(e) => {
+                      setSparkleBrightness(Number(e.target.value));
+                      setStructureSaved(false);
+                    }}
+                  />
+                  <span className="settings-value">{sparkleBrightness}%</span>
+                </p>
+                <p className="settings-row">
+                  <span className="settings-label">Плавность подсветки</span>
+                  <input
+                    type="range"
+                    min="0.1"
+                    max="2"
+                    step="0.05"
+                    value={hoverDuration}
+                    onChange={(e) => {
+                      setHoverDuration(Number(e.target.value));
+                      setStructureSaved(false);
+                    }}
+                  />
+                  <span className="settings-value">{Number(hoverDuration).toFixed(2)} с</span>
+                </p>
+                <p className="settings-row">
+                  <span className="settings-label">Яркость подсветки</span>
+                  <input
+                    type="range"
+                    min="10"
+                    max="100"
+                    step="10"
+                    value={hoverBrightness}
+                    onChange={(e) => {
+                      setHoverBrightness(Number(e.target.value));
+                      setStructureSaved(false);
+                    }}
+                  />
+                  <span className="settings-value">{hoverBrightness}%</span>
+                </p>
+              </div>
               <StructurePreview
                 structure={previewStructure}
                 display={webDisplay}

@@ -52,6 +52,7 @@ function SentenceStructure({
   chunks = false,
   view = 'all',
   sparkleWords = false,
+  studyMap = null,
 }) {
   if (!structure || !display) return null;
   const mode = ALL_MODES.includes(display) ? display : 'labels';
@@ -63,16 +64,38 @@ function SentenceStructure({
   const legend = structure.legend || [];
 
   const wrapWords = (value) => {
-    if (!sparkleWords) return value;
-    return value.split(/(\s+)/).map((part, index) =>
-      /\S/.test(part) ? (
-        <span key={`w-${index}`} className="reading-word">
+    if (!sparkleWords && !studyMap) return value;
+    return value.split(/(\s+)/).map((part, index) => {
+      if (!/\S/.test(part)) {
+        return <React.Fragment key={`s-${index}`}>{part}</React.Fragment>;
+      }
+      const info = studyMap ? studyMap[part.toLowerCase()] : null;
+      if (!info) {
+        return sparkleWords ? (
+          <span key={`w-${index}`} className="reading-word">
+            {part}
+          </span>
+        ) : (
+          <React.Fragment key={`w-${index}`}>{part}</React.Fragment>
+        );
+      }
+      const title = [
+        info.translations || '',
+        info.transcription ? ` [${info.transcription}]` : '',
+      ]
+        .join('')
+        .trim();
+      return (
+        <span
+          key={`w-${index}`}
+          className={sparkleWords ? 'reading-word study-word' : 'study-word'}
+          title={title || undefined}
+          style={{ color: '#fff3cd' }}
+        >
           {part}
         </span>
-      ) : (
-        <React.Fragment key={`s-${index}`}>{part}</React.Fragment>
-      ),
-    );
+      );
+    });
   };
 
   const renderSegments = () => {

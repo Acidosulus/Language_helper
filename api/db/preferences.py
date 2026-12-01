@@ -23,6 +23,13 @@ class StructurePreferences:
     web_click_select: bool = False
     web_reading_effects: bool = False
     web_click_underline: bool = False
+    # Тонкая настройка эффектов чтения.
+    web_sparkle_count: int = 2
+    web_sparkle_interval: float = 5.0
+    web_sparkle_duration: float = 1.6
+    web_sparkle_brightness: int = 100
+    web_hover_duration: float = 0.45
+    web_hover_brightness: int = 100
     # deepseek | opus (общая для бота и сайта)
     translation_model: Optional[str] = None
 
@@ -54,6 +61,12 @@ async def get_preferences(
         web_click_select=bool(row.web_click_select),
         web_reading_effects=bool(row.web_reading_effects),
         web_click_underline=bool(row.web_click_underline),
+        web_sparkle_count=int(row.web_sparkle_count),
+        web_sparkle_interval=float(row.web_sparkle_interval),
+        web_sparkle_duration=float(row.web_sparkle_duration),
+        web_sparkle_brightness=int(row.web_sparkle_brightness),
+        web_hover_duration=float(row.web_hover_duration),
+        web_hover_brightness=int(row.web_hover_brightness),
         translation_model=row.translation_model,
     )
 
@@ -72,6 +85,12 @@ async def save_preferences(
     web_click_select: bool = False,
     web_reading_effects: bool = False,
     web_click_underline: bool = False,
+    web_sparkle_count: int = 2,
+    web_sparkle_interval: float = 5.0,
+    web_sparkle_duration: float = 1.6,
+    web_sparkle_brightness: int = 100,
+    web_hover_duration: float = 0.45,
+    web_hover_brightness: int = 100,
     translation_model: Optional[str] = None,
 ) -> StructurePreferences:
     stmt = insert(models.UserPreference).values(
@@ -86,6 +105,12 @@ async def save_preferences(
         web_click_select=web_click_select,
         web_reading_effects=web_reading_effects,
         web_click_underline=web_click_underline,
+        web_sparkle_count=web_sparkle_count,
+        web_sparkle_interval=web_sparkle_interval,
+        web_sparkle_duration=web_sparkle_duration,
+        web_sparkle_brightness=web_sparkle_brightness,
+        web_hover_duration=web_hover_duration,
+        web_hover_brightness=web_hover_brightness,
         translation_model=translation_model,
     )
     await db.execute(
@@ -102,6 +127,12 @@ async def save_preferences(
                 "web_click_select": stmt.excluded.web_click_select,
                 "web_reading_effects": stmt.excluded.web_reading_effects,
                 "web_click_underline": stmt.excluded.web_click_underline,
+                "web_sparkle_count": stmt.excluded.web_sparkle_count,
+                "web_sparkle_interval": stmt.excluded.web_sparkle_interval,
+                "web_sparkle_duration": stmt.excluded.web_sparkle_duration,
+                "web_sparkle_brightness": stmt.excluded.web_sparkle_brightness,
+                "web_hover_duration": stmt.excluded.web_hover_duration,
+                "web_hover_brightness": stmt.excluded.web_hover_brightness,
                 "translation_model": stmt.excluded.translation_model,
                 "updated_at": func.now(),
             },
@@ -118,5 +149,11 @@ async def save_preferences(
         web_click_select=web_click_select,
         web_reading_effects=web_reading_effects,
         web_click_underline=web_click_underline,
+        web_sparkle_count=web_sparkle_count,
+        web_sparkle_interval=web_sparkle_interval,
+        web_sparkle_duration=web_sparkle_duration,
+        web_sparkle_brightness=web_sparkle_brightness,
+        web_hover_duration=web_hover_duration,
+        web_hover_brightness=web_hover_brightness,
         translation_model=translation_model,
     )

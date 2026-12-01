@@ -1152,6 +1152,49 @@ a:hover {
   accent-color: #5b8def;
 }
 
+.settings-effects {
+  margin: 0.25rem 0 0.5rem 1.5rem;
+}
+
+.settings-effects-muted {
+  opacity: 0.55;
+}
+
+.settings-effects .settings-row {
+  align-items: center;
+  margin-bottom: 0.35rem;
+}
+
+.settings-effects .settings-label {
+  min-width: 190px;
+  font-size: 0.9em;
+}
+
+.settings-effects input[type='range'] {
+  flex: 1 1 auto;
+  max-width: 220px;
+  accent-color: #5b8def;
+}
+
+.settings-value {
+  min-width: 3.6em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #e0e0e0;
+}
+
+@media (max-width: 576px) {
+  .settings-effects {
+    margin-left: 0;
+  }
+  .settings-effects .settings-row {
+    flex-wrap: wrap;
+  }
+  .settings-effects .settings-label {
+    min-width: 100%;
+  }
+}
+
 .settings-ok {
   color: #4caf50;
   font-weight: 600;
@@ -1216,16 +1259,16 @@ a:hover {
     text-shadow: none;
   }
   20% {
-    text-shadow: 0 0 4px rgba(111, 183, 255, 0.9),
-      0 0 9px rgba(126, 231, 135, 0.5);
+    text-shadow: 0 0 4px rgba(111, 183, 255, var(--sparkle-a1, 0.9)),
+      0 0 9px rgba(126, 231, 135, var(--sparkle-a2, 0.5));
   }
   50% {
-    text-shadow: 0 0 7px rgba(255, 213, 116, 0.95),
-      0 0 14px rgba(240, 98, 146, 0.5);
+    text-shadow: 0 0 7px rgba(255, 213, 116, var(--sparkle-a1, 0.95)),
+      0 0 14px rgba(240, 98, 146, var(--sparkle-a2, 0.5));
   }
   80% {
-    text-shadow: 0 0 4px rgba(126, 231, 135, 0.9),
-      0 0 9px rgba(111, 183, 255, 0.5);
+    text-shadow: 0 0 4px rgba(126, 231, 135, var(--sparkle-a1, 0.9)),
+      0 0 9px rgba(111, 183, 255, var(--sparkle-a2, 0.5));
   }
   100% {
     text-shadow: none;
@@ -1233,7 +1276,7 @@ a:hover {
 }
 
 .reader-sparkle {
-  animation: reader-sparkle 1.6s ease-in-out;
+  animation: reader-sparkle var(--sparkle-duration, 1.6s) ease-in-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1244,13 +1287,14 @@ a:hover {
 
 /* Hover glow for words (only when reading effects are enabled). */
 .reading-area.reading-effects .reading-word {
-  transition: color 0.45s ease, text-shadow 0.45s ease;
+  transition: color var(--hover-duration, 0.45s) ease,
+    text-shadow var(--hover-duration, 0.45s) ease;
 }
 
 .reading-area.reading-effects .reading-word:hover {
   color: #cfe6ff;
-  text-shadow: 0 0 6px rgba(111, 183, 255, 0.55),
-    0 0 12px rgba(126, 231, 135, 0.35);
+  text-shadow: 0 0 6px rgba(111, 183, 255, var(--hover-a1, 0.55)),
+    0 0 12px rgba(126, 231, 135, var(--hover-a2, 0.35));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1263,13 +1307,14 @@ a:hover {
 
 /* Same word glow inside the sentence translation popup. */
 .reader-modal .reading-word {
-  transition: color 0.45s ease, text-shadow 0.45s ease;
+  transition: color var(--hover-duration, 0.45s) ease,
+    text-shadow var(--hover-duration, 0.45s) ease;
 }
 
 .reader-modal .reading-word:hover {
   color: #cfe6ff;
-  text-shadow: 0 0 6px rgba(111, 183, 255, 0.55),
-    0 0 12px rgba(126, 231, 135, 0.35);
+  text-shadow: 0 0 6px rgba(111, 183, 255, var(--hover-a1, 0.55)),
+    0 0 12px rgba(126, 231, 135, var(--hover-a2, 0.35));
 }
 
 @media (prefers-reduced-motion: reduce) {
