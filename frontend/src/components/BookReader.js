@@ -247,7 +247,8 @@ function BookReader() {
   }, [sparkleBrightness, sparkleDuration, hoverBrightness, hoverDuration]);
 
   // Occasional sparkle on random words (disabled for reduced motion)
-  // and only when reading effects are enabled in settings.
+  // and only when reading effects are enabled in settings. Words are
+  // staggered within the interval so they never flash all at once.
   useEffect(() => {
     if (!readingEffects) return undefined;
     if (typeof window === 'undefined' || !paragraphs.length) return undefined;
@@ -257,30 +258,45 @@ function BookReader() {
     if (reduceMotion) return undefined;
 
     let alive = true;
-    let timer = null;
-    const sparkle = () => {
-      if (!alive) return;
-      const words = document.querySelectorAll('.reading-area .reading-word');
-      if (words.length) {
-        const count = Math.max(1, Math.round(sparkleCount));
-        for (let i = 0; i < count; i += 1) {
-          const el = words[Math.floor(Math.random() * words.length)];
-          if (!el) continue;
-          el.classList.add('reader-sparkle');
-          window.setTimeout(() => {
-            el.classList.remove('reader-sparkle');
-          }, Math.max(200, sparkleDuration * 1000));
-        }
-      }
-      // Jitter around the configured average interval.
-      const base = Math.max(0.5, sparkleInterval) * 1000;
-      timer = window.setTimeout(sparkle, base * (0.6 + Math.random() * 0.8));
+    const timeouts = new Set();
+    const later = (fn, ms) => {
+      const id = window.setTimeout(() => {
+        timeouts.delete(id);
+        if (alive) fn();
+      }, ms);
+      timeouts.add(id);
     };
-    const firstDelay = Math.max(0.5, sparkleInterval) * 1000;
-    timer = window.setTimeout(sparkle, firstDelay * (0.4 + Math.random() * 0.6));
+
+    const flashWord = () => {
+      const words = document.querySelectorAll('.reading-area .reading-word');
+      if (!words.length) return;
+      const el = words[Math.floor(Math.random() * words.length)];
+      if (!el || el.classList.contains('reader-sparkle')) return;
+      el.classList.add('reader-sparkle');
+      later(
+        () => el.classList.remove('reader-sparkle'),
+        Math.max(200, sparkleDuration * 1000),
+      );
+    };
+
+    const base = Math.max(0.5, sparkleInterval) * 1000;
+    const schedule = () => {
+      if (!alive) return;
+      const count = Math.max(1, Math.round(sparkleCount));
+      // Give every word its own random slot inside the interval.
+      const spread = base * 0.8;
+      const slot = spread / count;
+      for (let i = 0; i < count; i += 1) {
+        later(flashWord, slot * i + Math.random() * slot);
+      }
+      later(schedule, base * (0.8 + Math.random() * 0.4));
+    };
+
+    later(schedule, base * (0.3 + Math.random() * 0.7));
     return () => {
       alive = false;
-      if (timer) window.clearTimeout(timer);
+      timeouts.forEach((id) => window.clearTimeout(id));
+      timeouts.clear();
     };
   }, [paragraphs, readingEffects, sparkleCount, sparkleInterval, sparkleDuration]);
 
