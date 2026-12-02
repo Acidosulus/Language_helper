@@ -67,6 +67,8 @@ function AccountSettings() {
   const [webClickSelect, setWebClickSelect] = useState(false);
   const [webReadingEffects, setWebReadingEffects] = useState(false);
   const [webClickUnderline, setWebClickUnderline] = useState(false);
+  const [webClickTts, setWebClickTts] = useState(false);
+  const [webPopupWordTts, setWebPopupWordTts] = useState(false);
   const [sparkleCount, setSparkleCount] = useState(2);
   const [sparkleInterval, setSparkleInterval] = useState(5);
   const [sparkleDuration, setSparkleDuration] = useState(1.6);
@@ -119,6 +121,8 @@ function AccountSettings() {
       setWebClickSelect(!!data.web_click_select);
       setWebReadingEffects(!!data.web_reading_effects);
       setWebClickUnderline(!!data.web_click_underline);
+      setWebClickTts(!!data.web_click_tts);
+      setWebPopupWordTts(!!data.web_popup_word_tts);
       setSparkleCount(data.web_sparkle_count ?? 2);
       setSparkleInterval(data.web_sparkle_interval ?? 5);
       setSparkleDuration(data.web_sparkle_duration ?? 1.6);
@@ -182,6 +186,8 @@ function AccountSettings() {
           web_click_select: webClickSelect,
           web_reading_effects: webReadingEffects,
           web_click_underline: webClickUnderline,
+          web_click_tts: webClickTts,
+          web_popup_word_tts: webPopupWordTts,
           web_sparkle_count: Number(sparkleCount),
           web_sparkle_interval: Number(sparkleInterval),
           web_sparkle_duration: Number(sparkleDuration),
@@ -207,6 +213,8 @@ function AccountSettings() {
       setWebClickSelect(!!data.web_click_select);
       setWebReadingEffects(!!data.web_reading_effects);
       setWebClickUnderline(!!data.web_click_underline);
+      setWebClickTts(!!data.web_click_tts);
+      setWebPopupWordTts(!!data.web_popup_word_tts);
       setSparkleCount(data.web_sparkle_count ?? 2);
       setSparkleInterval(data.web_sparkle_interval ?? 5);
       setSparkleDuration(data.web_sparkle_duration ?? 1.6);
@@ -581,6 +589,28 @@ function AccountSettings() {
                   }}
                 />
                 Подчёркивать предложение по клику (волнистой чертой)
+              </label>
+              <label className="settings-checkbox">
+                <input
+                  type="checkbox"
+                  checked={webClickTts}
+                  onChange={(e) => {
+                    setWebClickTts(e.target.checked);
+                    setStructureSaved(false);
+                  }}
+                />
+                Озвучивать предложение по клику (кнопка 🔊 скрывается)
+              </label>
+              <label className="settings-checkbox">
+                <input
+                  type="checkbox"
+                  checked={webPopupWordTts}
+                  onChange={(e) => {
+                    setWebPopupWordTts(e.target.checked);
+                    setStructureSaved(false);
+                  }}
+                />
+                Озвучивать предложение по клику на слово в карточке перевода (кнопка 🔊 скрывается)
               </label>
               <div className={`settings-effects${webReadingEffects ? '' : ' settings-effects-muted'}`}>
                 <p className="settings-row">

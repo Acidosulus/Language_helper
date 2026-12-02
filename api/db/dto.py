@@ -73,6 +73,8 @@ class BookStructuresOut(BaseModel):
     click_select: bool = False
     reading_effects: bool = False
     click_underline: bool = False
+    click_tts: bool = False
+    popup_word_tts: bool = False
     sparkle_count: int = 2
     sparkle_interval: float = 5.0
     sparkle_duration: float = 1.6
@@ -295,6 +297,8 @@ class StructureSettingsIn(BaseModel):
     web_click_select: Optional[bool] = None
     web_reading_effects: Optional[bool] = None
     web_click_underline: Optional[bool] = None
+    web_click_tts: Optional[bool] = None
+    web_popup_word_tts: Optional[bool] = None
     web_sparkle_count: Optional[int] = None
     web_sparkle_interval: Optional[float] = None
     web_sparkle_duration: Optional[float] = None
@@ -324,6 +328,8 @@ class StructureSettingsOut(BaseModel):
     web_click_select: bool = False
     web_reading_effects: bool = False
     web_click_underline: bool = False
+    web_click_tts: bool = False
+    web_popup_word_tts: bool = False
     web_sparkle_count: int = 2
     web_sparkle_interval: float = 5.0
     web_sparkle_duration: float = 1.6

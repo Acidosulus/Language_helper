@@ -1373,6 +1373,8 @@ async def get_structure_settings(
         web_click_select=prefs.web_click_select,
         web_reading_effects=prefs.web_reading_effects,
         web_click_underline=prefs.web_click_underline,
+        web_click_tts=prefs.web_click_tts,
+        web_popup_word_tts=prefs.web_popup_word_tts,
         web_sparkle_count=prefs.web_sparkle_count,
         web_sparkle_interval=prefs.web_sparkle_interval,
         web_sparkle_duration=prefs.web_sparkle_duration,
@@ -1472,6 +1474,16 @@ async def update_structure_settings(
             payload.web_click_underline
             if payload.web_click_underline is not None
             else current.web_click_underline
+        ),
+        web_click_tts=(
+            payload.web_click_tts
+            if payload.web_click_tts is not None
+            else current.web_click_tts
+        ),
+        web_popup_word_tts=(
+            payload.web_popup_word_tts
+            if payload.web_popup_word_tts is not None
+            else current.web_popup_word_tts
         ),
         web_sparkle_count=(
             max(1, min(8, payload.web_sparkle_count))
@@ -1613,6 +1625,8 @@ async def book_paragraph_structures(
         click_select=prefs.web_click_select,
         reading_effects=prefs.web_reading_effects,
         click_underline=prefs.web_click_underline,
+        click_tts=prefs.web_click_tts,
+        popup_word_tts=prefs.web_popup_word_tts,
         sparkle_count=prefs.web_sparkle_count,
         sparkle_interval=prefs.web_sparkle_interval,
         sparkle_duration=prefs.web_sparkle_duration,

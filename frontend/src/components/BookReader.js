@@ -54,6 +54,8 @@ function BookReader() {
   const [clickSelect, setClickSelect] = useState(false);
   const [readingEffects, setReadingEffects] = useState(false);
   const [clickUnderline, setClickUnderline] = useState(false);
+  const [clickTts, setClickTts] = useState(false);
+  const [popupWordTts, setPopupWordTts] = useState(false);
   // Tuning for the reading effects (configured on /settings).
   const [sparkleCount, setSparkleCount] = useState(2);
   const [sparkleInterval, setSparkleInterval] = useState(5);
@@ -105,13 +107,28 @@ function BookReader() {
     }
   };
 
-  const handleSentenceInteraction = (e, idSentence) => {
+  const handleSentenceInteraction = (e, idSentence, text) => {
     if (clickSelect) handleSentenceClick(e);
     if (clickUnderline && idSentence != null) {
       // Toggle: clicking the underlined sentence removes the underline;
       // clicking another sentence moves it there.
       setUnderlinedId((prev) => (prev === idSentence ? null : idSentence));
     }
+    if (clickTts && !ttsLoading) playSentenceTTS(text);
+  };
+
+  // In the translation popup, clicking a word can speak the whole sentence.
+  const handlePopupWordClick = (e) => {
+    if (!popupWordTts || !popup) return;
+    const target = e.target;
+    const wordEl =
+      target && target.closest
+        ? target.closest('.reading-word, .study-word')
+        : null;
+    if (!wordEl) return;
+    // Do not close the popup on this click.
+    e.stopPropagation();
+    if (!ttsLoading) playSentenceTTS(popup.text);
   };
 
   const analyzeSentence = async (sentence) => {
@@ -201,6 +218,8 @@ function BookReader() {
           if (typeof data.click_underline === 'boolean') {
             setClickUnderline(data.click_underline);
           }
+          if (typeof data.click_tts === 'boolean') setClickTts(data.click_tts);
+          if (typeof data.popup_word_tts === 'boolean') setPopupWordTts(data.popup_word_tts);
           if (typeof data.sparkle_count === 'number') setSparkleCount(data.sparkle_count);
           if (typeof data.sparkle_interval === 'number') setSparkleInterval(data.sparkle_interval);
           if (typeof data.sparkle_duration === 'number') setSparkleDuration(data.sparkle_duration);
@@ -1043,15 +1062,15 @@ function BookReader() {
                     <React.Fragment key={idx}>
                       <span
                         onClick={
-                          clickSelect || clickUnderline
-                            ? (e) => handleSentenceInteraction(e, s.id_sentence)
+                          clickSelect || clickUnderline || clickTts
+                            ? (e) => handleSentenceInteraction(e, s.id_sentence, s.sentence)
                             : undefined
                         }
                         className={
                           underlinedId === s.id_sentence ? 'sentence-clicked' : undefined
                         }
                         style={{
-                          cursor: clickSelect || clickUnderline ? 'pointer' : 'text',
+                          cursor: clickSelect || clickUnderline || clickTts ? 'pointer' : 'text',
                           fontSize: `${fontSize}rem`,
                         }}
                       >
@@ -1067,16 +1086,18 @@ function BookReader() {
                           renderSentence(s.sentence, `${p.id_paragraph}-${idx}-`)
                         )}
                       </span>
-                      <button
-                        type="button"
-                        className="btn btn-link btn-sm p-0 ms-1 align-baseline"
-                        title="Озвучить предложение"
-                        onClick={() => playSentenceTTS(s.sentence)}
-                        disabled={ttsLoading}
-                        style={actionButtonStyle}
-                      >
-                        {ttsLoading ? '…' : '🔊'}
-                      </button>
+                      {!clickTts && (
+                        <button
+                          type="button"
+                          className="btn btn-link btn-sm p-0 ms-1 align-baseline"
+                          title="Озвучить предложение"
+                          onClick={() => playSentenceTTS(s.sentence)}
+                          disabled={ttsLoading}
+                          style={actionButtonStyle}
+                        >
+                          {ttsLoading ? '…' : '🔊'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn btn-link btn-sm p-0 ms-1 align-baseline"
@@ -1196,6 +1217,7 @@ function BookReader() {
                     disabled={ttsLoading}
                     title="Озвучить предложение"
                     aria-label="Озвучить"
+                    style={popupWordTts ? { display: 'none' } : undefined}
                   >
                     {ttsLoading ? '…' : '🔊'}
                   </button>
@@ -1230,7 +1252,7 @@ function BookReader() {
                   </button>
                 </div>
               </div>
-              <div className="reader-modal-structure">
+              <div className="reader-modal-structure" onClick={handlePopupWordClick}>
                 {popupDecorate ? (
                   <SentenceStructure
                     structure={popupStructure}

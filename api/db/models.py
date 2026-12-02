@@ -393,6 +393,13 @@ class UserPreference(Base):
     web_click_underline: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
     )
+    # Озвучка по клику вместо кнопки.
+    web_click_tts: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
+    web_popup_word_tts: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
     # Настройки эффектов чтения (искры и подсветка при наведении).
     web_sparkle_count: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="2"
