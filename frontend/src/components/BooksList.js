@@ -7,6 +7,8 @@ function BooksList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [lastBook, setLastBook] = useState(null);
+  const [actionError, setActionError] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
   const apiUrl = process.env.REACT_APP_API_URL;
   const { user } = useAuth();
 
@@ -59,6 +61,43 @@ function BooksList() {
     }
   }, [apiUrl, user]);
 
+  const handleDelete = async (book) => {
+    const confirmed = window.confirm(
+      `Удалить книгу «${book.book_name}»? Это действие необратимо.`
+    );
+    if (!confirmed) return;
+
+    setActionError(null);
+    setDeletingId(book.id_book);
+    try {
+      const response = await fetch(`${apiUrl}/books/${book.id_book}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      if (!response.ok) {
+        let detail = `Ошибка удаления (${response.status})`;
+        try {
+          const data = await response.json();
+          if (data.detail) detail = data.detail;
+        } catch (parseError) {
+          // ignore non-JSON error body
+        }
+        throw new Error(detail);
+      }
+      setBooks((prev) =>
+        prev.filter((item) => item.id_book !== book.id_book)
+      );
+      setLastBook((prev) =>
+        prev && prev.id_book === book.id_book ? null : prev
+      );
+    } catch (err) {
+      console.error('Error deleting book:', err);
+      setActionError(err.message || 'Не удалось удалить книгу.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   if (loading) {
     return (
       <div className="container mt-5 text-center">
@@ -92,7 +131,13 @@ function BooksList() {
           </Link>
         </div>
       )}
-      
+
+      {actionError && (
+        <div className="alert alert-danger" role="alert">
+          {actionError}
+        </div>
+      )}
+
       <div className="list-group">
         {books.map((book) => (
           <div key={book.id_book} className="list-group-item">
@@ -121,6 +166,14 @@ function BooksList() {
                 >
                   Читать
                 </Link>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-danger"
+                  onClick={() => handleDelete(book)}
+                  disabled={deletingId === book.id_book}
+                >
+                  {deletingId === book.id_book ? 'Удаляем…' : 'Удалить'}
+                </button>
               </div>
             </div>
           </div>

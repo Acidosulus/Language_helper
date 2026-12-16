@@ -14,6 +14,8 @@ import gzip
 import logging
 import re
 from dataclasses import dataclass, field
+from html import escape as html_escape
+from io import BytesIO
 from typing import Any, Optional
 
 from aiogram import F, Router
@@ -43,6 +45,7 @@ from formatting import (
 from keyboards import (
     back_to_books_keyboard,
     books_keyboard,
+    delete_confirm_keyboard,
     reading_keyboard,
     sentence_keyboard,
 )
@@ -53,6 +56,9 @@ router = Router(name="language-helper")
 
 # Одноразовый код привязки (secrets.token_urlsafe(8) — ровно 11 символов).
 _LINK_CODE_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+_BOOK_EXTENSIONS = (".txt", ".fb2", ".epub")
+_BOOK_IMPORT_LIMIT = 20 * 1024 * 1024
 
 LINK_ERRORS = {
     "code_not_found": "Код не найден. Сгенерируйте новый код на сайте.",
@@ -194,6 +200,22 @@ async def _delete_messages(
             log.debug("delete_messages failed: %s", exc)
 
 
+def _drop_book_state(chat_id: int, book_id: int) -> Optional[ParagraphState]:
+    """Убирает состояние чтения книги и отменяет его фоновые задачи."""
+    state = _paragraphs.get(chat_id)
+    if state is None or state.book_id != book_id:
+        return None
+    _paragraphs.pop(chat_id, None)
+    _state_tokens[chat_id] = _state_tokens.get(chat_id, state.token) + 1
+    for task in (
+        _translation_tasks.pop(chat_id, None),
+        _structure_tasks.pop(chat_id, None),
+    ):
+        if task is not None:
+            task.cancel()
+    return state
+
+
 async def _send_books(message: Message, api: ApiClient, tg_id: int) -> None:
     try:
         context = await api.context(tg_id)
@@ -212,7 +234,8 @@ async def _send_books(message: Message, api: ApiClient, tg_id: int) -> None:
     if not books:
         await message.answer(
             f"Привет, {context.get('user_name')}!\n\n"
-            "У вас пока нет книг. Добавьте книгу на сайте."
+            "У вас пока нет книг. Добавьте книгу на сайте или пришлите "
+            "сюда файл .txt, .fb2 или .epub."
         )
         return
 
@@ -312,7 +335,8 @@ async def handle_help(message: Message) -> None:
         "/unlink — отвязать аккаунт\n\n"
         "Код для привязки выдаётся на сайте в разделе "
         "«Настройки → Telegram». Его можно отправить как командой "
-        "<code>/link КОД</code>, так и просто сообщением с кодом."
+        "<code>/link КОД</code>, так и просто сообщением с кодом.\n\n"
+        "Чтобы добавить книгу, отправьте её файлом .txt, .fb2 или .epub."
     )
 
 
@@ -338,6 +362,69 @@ async def handle_open_book(callback: CallbackQuery, api: ApiClient) -> None:
         int(book_id),
         int(paragraph),
     )
+
+
+@router.callback_query(F.data.startswith("d:"))
+async def handle_delete_book(callback: CallbackQuery, api: ApiClient) -> None:
+    await callback.answer()
+    if callback.message is None:
+        return
+    try:
+        book_id = int(callback.data.split(":", 1)[1])
+    except (IndexError, ValueError):
+        return
+    await callback.message.answer(
+        "Удалить книгу? Это действие необратимо: текст книги, прогресс "
+        "чтения и кэши переводов будут удалены.",
+        reply_markup=delete_confirm_keyboard(book_id),
+    )
+
+
+@router.callback_query(F.data.startswith("dy:"))
+async def handle_delete_book_confirm(
+    callback: CallbackQuery, api: ApiClient
+) -> None:
+    await callback.answer("Удаляю…")
+    if callback.message is None:
+        return
+    try:
+        book_id = int(callback.data.split(":", 1)[1])
+    except (IndexError, ValueError):
+        return
+
+    tg_id = callback.from_user.id
+    chat_id = callback.message.chat.id
+    try:
+        await api.delete_book(tg_id, book_id)
+    except ApiError as exc:
+        log.warning("delete book failed: %s", exc)
+        if exc.status_code == 403:
+            await callback.message.answer(_not_linked_text())
+        elif exc.status_code == 404:
+            try:
+                await callback.message.edit_text("Книга уже удалена.")
+            except TelegramBadRequest:
+                pass
+        else:
+            await callback.message.answer(
+                "Не удалось удалить книгу. Попробуйте позже."
+            )
+        return
+
+    state = _drop_book_state(chat_id, book_id)
+    if state is not None:
+        old_ids = [msg_id for _, msg_id in state.messages]
+        if state.header_id is not None:
+            old_ids.append(state.header_id)
+        if state.nav_id is not None:
+            old_ids.append(state.nav_id)
+        await _delete_messages(callback.message.bot, chat_id, old_ids)
+
+    try:
+        await callback.message.edit_text("✅ Книга удалена.")
+    except TelegramBadRequest:
+        pass
+    await _send_books(callback.message, api, tg_id)
 
 
 @router.callback_query(F.data.startswith("n:"))
@@ -871,6 +958,63 @@ async def _fill_structures(
         state.chunks = bool(payload.get("chunks"))
     await _apply_updates(bot, chat_id, token)
     _structure_tasks.pop(chat_id, None)
+
+
+@router.message(F.document)
+async def handle_book_document(message: Message, api: ApiClient) -> None:
+    """Импортирует книгу из присланного документа .txt/.fb2/.epub."""
+    document = message.document
+    if document is None:
+        return
+
+    filename = document.file_name or ""
+    if not filename.lower().endswith(_BOOK_EXTENSIONS):
+        await message.answer(
+            "Поддерживаются только файлы книг .txt, .fb2 и .epub."
+        )
+        return
+    if document.file_size and document.file_size > _BOOK_IMPORT_LIMIT:
+        await message.answer("Файл слишком большой (максимум 20 МБ).")
+        return
+
+    tg_id = message.from_user.id
+    buffer = BytesIO()
+    try:
+        await message.bot.download(document, destination=buffer)
+    except Exception as exc:  # noqa: BLE001 - ошибки Telegram/сети
+        log.warning("document download failed: %s", exc)
+        await message.answer("Не удалось загрузить файл из Telegram.")
+        return
+
+    content = buffer.getvalue()
+    if not content:
+        await message.answer("Файл пустой.")
+        return
+
+    try:
+        result = await api.import_book(tg_id, filename, content)
+    except ApiError as exc:
+        log.warning("book import failed: %s", exc)
+        if exc.status_code == 403:
+            await message.answer(_not_linked_text())
+        elif exc.status_code in (400, 413):
+            await message.answer(
+                f"Не удалось импортировать книгу: {exc.detail}"
+            )
+        else:
+            await message.answer(
+                "Не удалось импортировать книгу. Попробуйте позже."
+            )
+        return
+
+    book_name = html_escape(str(result.get("book_name") or "Без названия"))
+    paragraphs = int(result.get("paragraphs") or 0)
+    sentences = int(result.get("sentences") or 0)
+    await message.answer(
+        f"Книга «{book_name}» добавлена.\n"
+        f"Абзацев: {paragraphs}, предложений: {sentences}."
+    )
+    await _send_books(message, api, tg_id)
 
 
 @router.message(F.text, F.text.regexp(_LINK_CODE_RE))

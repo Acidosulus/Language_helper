@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import desc, select, func, update
+from sqlalchemy import delete, desc, insert, select, func, update
 from sqlalchemy.orm import noload
 from sqlalchemy.ext.asyncio import AsyncSession
 from db import models, users, dto
@@ -36,6 +36,108 @@ async def Get_Min_Paragraph_Number_By_Book(
     )
     row = res.first()
     return row[0] if row else None
+
+
+async def create_book(
+    db: AsyncSession,
+    user_name: str,
+    book_name: str,
+    paragraphs: list[list[str]],
+) -> models.Book:
+    """Создаёт книгу и её предложения одной транзакцией."""
+    title = (book_name or "").strip()
+    if not title:
+        raise ValueError("Не указано название книги")
+
+    rows: list[dict] = []
+    for paragraph_index, sentences in enumerate(paragraphs, start=1):
+        for sentence in sentences:
+            text = sentence.strip()
+            if text:
+                rows.append(
+                    {
+                        "sentence": text,
+                        "id_paragraph": paragraph_index,
+                    }
+                )
+    if not rows:
+        raise ValueError("Книга не содержит текста")
+
+    user_id = await users.aget_user_id(db, user_name)
+    if user_id is None:
+        raise ValueError("Пользователь не найден")
+
+    book = models.Book(
+        book_name=title,
+        current_paragraph=1,
+        user_id=user_id,
+        dt=datetime.utcnow(),
+    )
+    db.add(book)
+    await db.flush()
+
+    for row in rows:
+        row["id_book"] = book.id_book
+    for start in range(0, len(rows), 1000):
+        await db.execute(insert(models.Sentence), rows[start : start + 1000])
+    return book
+
+
+async def delete_book(db: AsyncSession, user_name: str, id_book: int) -> bool:
+    """Удаляет книгу пользователя вместе с предложениями и кэшами."""
+    user_id = await users.aget_user_id(db, user_name)
+    if user_id is None:
+        return False
+
+    owner = (
+        await db.execute(
+            select(models.Book.id_book).where(
+                models.Book.id_book == id_book,
+                models.Book.user_id == user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if owner is None:
+        return False
+
+    sentence_ids = select(models.Sentence.id_sentence).where(
+        models.Sentence.id_book == id_book
+    )
+    await db.execute(
+        delete(models.SentenceTranslation).where(
+            models.SentenceTranslation.sentence_id.in_(sentence_ids)
+        )
+    )
+    await db.execute(
+        delete(models.SentenceExplanation).where(
+            models.SentenceExplanation.sentence_id.in_(sentence_ids)
+        )
+    )
+    await db.execute(
+        delete(models.SentenceAudio).where(
+            models.SentenceAudio.sentence_id.in_(sentence_ids)
+        )
+    )
+    await db.execute(
+        delete(models.PhraseTranslation).where(
+            models.PhraseTranslation.sentence_id.in_(sentence_ids)
+        )
+    )
+    await db.execute(
+        delete(models.ReadingJournal).where(
+            models.ReadingJournal.id_book == id_book
+        )
+    )
+    await db.execute(
+        delete(models.Sentence).where(models.Sentence.id_book == id_book)
+    )
+    await db.execute(
+        delete(models.Book).where(
+            models.Book.id_book == id_book,
+            models.Book.user_id == user_id,
+        )
+    )
+    return True
 
 
 async def get_user_books_with_stats(

@@ -16,7 +16,11 @@ def books_keyboard(books: list[dict[str, Any]]) -> InlineKeyboardMarkup:
             text=book.get("book_name") or f"Книга {book.get('id_book')}",
             callback_data=f"b:{book['id_book']}:{paragraph}",
         )
-    builder.adjust(1)
+        builder.button(
+            text="🗑 Удалить",
+            callback_data=f"d:{book['id_book']}",
+        )
+    builder.adjust(2)
     return builder.as_markup()
 
 
@@ -35,8 +39,22 @@ def reading_keyboard(
             callback_data=f"n:{book_id}:{min((max_p or paragraph + 1), paragraph + 1)}",
         )
     builder.button(text="📚 Книги", callback_data="l")
-    builder.adjust(2, 1)
+    builder.button(text="🗑 Удалить книгу", callback_data=f"d:{book_id}")
+    builder.adjust(2, 1, 1)
     return builder.as_markup()
+
+
+def delete_confirm_keyboard(book_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Да, удалить", callback_data=f"dy:{book_id}"
+                ),
+                InlineKeyboardButton(text="Отмена", callback_data="l"),
+            ]
+        ]
+    )
 
 
 def sentence_keyboard(sentence_id: int) -> InlineKeyboardMarkup:

@@ -166,6 +166,13 @@ class BookPositionIn(BaseModel):
     id_new_paragraph: int
 
 
+class BookImportOut(BaseModel):
+    id_book: int
+    book_name: str
+    paragraphs: int
+    sentences: int
+
+
 class RepeatedToday(BaseModel):
     count: int | None
 

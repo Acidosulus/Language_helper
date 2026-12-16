@@ -83,6 +83,43 @@ class ApiClient:
             params={"telegram_user_id": telegram_user_id},
         )
 
+    async def import_book(
+        self,
+        telegram_user_id: int,
+        filename: str,
+        content: bytes,
+        book_name: Optional[str] = None,
+    ) -> dict[str, Any]:
+        data = {"telegram_user_id": str(telegram_user_id)}
+        if book_name:
+            data["book_name"] = book_name
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            response = await client.post(
+                f"{self._base_url}/api/telegram/book/import",
+                data=data,
+                files={"file": (filename, content)},
+                headers=self._headers,
+            )
+        if response.status_code >= 400:
+            detail = response.text
+            try:
+                detail = response.json().get("detail", detail)
+            except ValueError:
+                pass
+            raise ApiError(response.status_code, str(detail))
+        if not response.content:
+            return {}
+        return response.json()
+
+    async def delete_book(
+        self, telegram_user_id: int, book_id: int
+    ) -> dict[str, Any]:
+        return await self._request(
+            "DELETE",
+            f"/api/telegram/book/{book_id}",
+            params={"telegram_user_id": telegram_user_id},
+        )
+
     async def paragraph(
         self, telegram_user_id: int, book_id: int, paragraph: int
     ) -> dict[str, Any]:

@@ -41,6 +41,11 @@ from translate import (
     translate_sentences,
 )
 import structure as structure_service
+from book_import import (
+    BookImportError,
+    MAX_BOOK_FILE_SIZE,
+    parse_book,
+)
 
 
 settings = Settings()
@@ -437,6 +442,69 @@ async def get_books(request: Request, db: AsyncSession = Depends(get_db)):
     return await books.get_user_books_with_stats(
         db, request.session.get("user")
     )
+
+
+async def _create_book_from_upload(
+    form, user_name: str, db: AsyncSession
+) -> dto.BookImportOut:
+    file = form.get("file")
+    if file is None or not hasattr(file, "read"):
+        raise HTTPException(status_code=400, detail="Файл книги не передан")
+
+    filename = getattr(file, "filename", None) or "book.txt"
+    data = await file.read()
+    if len(data) > MAX_BOOK_FILE_SIZE:
+        max_mb = MAX_BOOK_FILE_SIZE // (1024 * 1024)
+        raise HTTPException(
+            status_code=413,
+            detail=f"Файл слишком большой (максимум {max_mb} МБ)",
+        )
+
+    raw_name = form.get("book_name")
+    book_name = str(raw_name).strip() if raw_name else ""
+    try:
+        parsed = parse_book(data, filename, title_override=book_name or None)
+        book = await books.create_book(
+            db, user_name, parsed.title, parsed.paragraphs
+        )
+    except (BookImportError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return dto.BookImportOut(
+        id_book=book.id_book,
+        book_name=book.book_name,
+        paragraphs=len(parsed.paragraphs),
+        sentences=parsed.sentence_count,
+    )
+
+
+@app.post("/api/books/import", response_model=dto.BookImportOut)
+async def import_book(
+    request: Request,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Загружает книгу из TXT/FB2/EPUB для текущего пользователя."""
+    user_name = request.session.get("user")
+    if not user_name:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+    form = await request.form()
+    return await _create_book_from_upload(form, user_name, db)
+
+
+@app.delete("/api/books/{book_id}")
+async def delete_book_endpoint(
+    request: Request,
+    book_id: int,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Удаляет книгу текущего пользователя."""
+    user_name = request.session.get("user")
+    if not user_name:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+    deleted = await books.delete_book(db, user_name, book_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Book not found")
+    return {"status": "ok"}
 
 
 @app.get("/api/book", response_model=dto.BookWithStatsDTO)
@@ -1351,6 +1419,50 @@ async def get_telegram_context(
         user_name=user_name,
         books=[dto.BookWithStatsDTO.model_validate(b) for b in books_list],
     )
+
+
+@app.post("/api/telegram/book/import", response_model=dto.BookImportOut)
+async def import_telegram_book(
+    request: Request,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Импорт книги файлом через Telegram-бота."""
+    _require_bot_token(request)
+    form = await request.form()
+    raw_tg_id = form.get("telegram_user_id")
+    try:
+        telegram_user_id = int(str(raw_tg_id))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=400, detail="telegram_user_id is required"
+        ) from exc
+
+    user_name = await telegram.get_user_name_by_telegram_id(
+        db, telegram_user_id
+    )
+    if not user_name:
+        raise HTTPException(status_code=403, detail="Telegram not linked")
+    return await _create_book_from_upload(form, user_name, db)
+
+
+@app.delete("/api/telegram/book/{book_id}")
+async def delete_telegram_book(
+    request: Request,
+    book_id: int,
+    telegram_user_id: int,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Удаление книги через Telegram-бота."""
+    _require_bot_token(request)
+    user_name = await telegram.get_user_name_by_telegram_id(
+        db, telegram_user_id
+    )
+    if not user_name:
+        raise HTTPException(status_code=403, detail="Telegram not linked")
+    deleted = await books.delete_book(db, user_name, book_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Book not found")
+    return {"status": "ok"}
 
 
 @app.get(
