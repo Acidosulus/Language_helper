@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import delete, desc, insert, select, func, update
 from sqlalchemy.orm import noload
@@ -67,11 +67,13 @@ async def create_book(
     if user_id is None:
         raise ValueError("Пользователь не найден")
 
+    now = datetime.utcnow()
     book = models.Book(
         book_name=title,
         current_paragraph=1,
         user_id=user_id,
-        dt=datetime.utcnow(),
+        dt=now,
+        created_at=now,
     )
     db.add(book)
     await db.flush()
@@ -137,6 +139,187 @@ async def delete_book(db: AsyncSession, user_name: str, id_book: int) -> bool:
             models.Book.user_id == user_id,
         )
     )
+    return True
+
+
+def _paragraph_progress(paragraph, min_paragraph, max_paragraph) -> float:
+    if paragraph is None or min_paragraph is None or max_paragraph is None:
+        return 0.0
+    span = max_paragraph - min_paragraph + 1
+    if span <= 0:
+        return 0.0
+    clamped = min(max(paragraph, min_paragraph), max_paragraph)
+    return round((clamped - min_paragraph + 1) * 100.0 / span, 2)
+
+
+async def get_book_details(
+    db: AsyncSession, user_name: str, id_book: int
+) -> dto.BookDetailsOut | None:
+    """Подробности книги, прогресс и история прогресса по датам."""
+    user_id = await users.aget_user_id(db, user_name)
+    if user_id is None:
+        return None
+
+    book = (
+        await db.execute(
+            select(models.Book).where(
+                models.Book.id_book == id_book,
+                models.Book.user_id == user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if book is None:
+        return None
+
+    stats = (
+        await db.execute(
+            select(
+                func.count(models.Sentence.id_sentence),
+                func.count(func.distinct(models.Sentence.id_paragraph)),
+                func.min(models.Sentence.id_paragraph),
+                func.max(models.Sentence.id_paragraph),
+            ).where(models.Sentence.id_book == id_book)
+        )
+    ).one()
+    sentence_count, total_paragraphs, min_p, max_p = stats
+
+    with_stats = await get_user_books_with_stats(db, user_name)
+    stats_book = next(
+        (item for item in with_stats if item.id_book == id_book), None
+    )
+    paragraphs_read_24h = stats_book.paragraphs_read_24h if stats_book else 0
+
+    events = (
+        await db.execute(
+            select(
+                models.ReadingJournal.id_paragraph,
+                models.ReadingJournal.dt,
+            )
+            .where(
+                models.ReadingJournal.user_id == user_id,
+                models.ReadingJournal.id_book == id_book,
+            )
+            .order_by(
+                models.ReadingJournal.dt.asc(),
+                models.ReadingJournal.row_id.asc(),
+            )
+        )
+    ).all()
+
+    daily_max: dict = {}
+    for paragraph, event_dt in events:
+        if paragraph is None or event_dt is None:
+            continue
+        day = event_dt.date()
+        if day not in daily_max or paragraph > daily_max[day]:
+            daily_max[day] = paragraph
+
+    today = datetime.utcnow().date()
+    start_day = min(daily_max) if daily_max else today
+    end_day = max(today, start_day)
+    progress_points: list[dto.BookProgressPoint] = []
+    max_seen = None
+    current_day = start_day
+    while current_day <= end_day:
+        if current_day in daily_max:
+            if max_seen is None or daily_max[current_day] > max_seen:
+                max_seen = daily_max[current_day]
+        if max_seen is None:
+            progress_points.append(
+                dto.BookProgressPoint(
+                    date=current_day.isoformat(),
+                    paragraph=book.current_paragraph,
+                    progress_percent=_paragraph_progress(
+                        book.current_paragraph, min_p, max_p
+                    ),
+                )
+            )
+        else:
+            progress_points.append(
+                dto.BookProgressPoint(
+                    date=current_day.isoformat(),
+                    paragraph=max_seen,
+                    progress_percent=_paragraph_progress(
+                        max_seen, min_p, max_p
+                    ),
+                )
+            )
+        current_day += timedelta(days=1)
+
+    return dto.BookDetailsOut(
+        id_book=book.id_book,
+        book_name=book.book_name,
+        created_at=book.created_at,
+        last_read_at=book.dt,
+        current_paragraph=book.current_paragraph,
+        min_paragraph=min_p,
+        max_paragraph=max_p,
+        total_paragraphs=int(total_paragraphs or 0),
+        sentence_count=int(sentence_count or 0),
+        progress_percent=_paragraph_progress(
+            book.current_paragraph, min_p, max_p
+        ),
+        paragraphs_read_24h=int(paragraphs_read_24h or 0),
+        progress_by_date=progress_points,
+    )
+
+
+async def rename_book(
+    db: AsyncSession, user_name: str, id_book: int, new_name: str
+) -> models.Book | None:
+    title = (new_name or "").strip()
+    if not title:
+        raise ValueError("Не указано название книги")
+    user_id = await users.aget_user_id(db, user_name)
+    if user_id is None:
+        return None
+    book = (
+        await db.execute(
+            select(models.Book).where(
+                models.Book.id_book == id_book,
+                models.Book.user_id == user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if book is None:
+        return None
+    book.book_name = title
+    await db.flush()
+    return book
+
+
+async def reset_book_progress(
+    db: AsyncSession, user_name: str, id_book: int
+) -> bool:
+    user_id = await users.aget_user_id(db, user_name)
+    if user_id is None:
+        return False
+    book = (
+        await db.execute(
+            select(models.Book).where(
+                models.Book.id_book == id_book,
+                models.Book.user_id == user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if book is None:
+        return False
+
+    min_p = (
+        await db.execute(
+            select(func.min(models.Sentence.id_paragraph)).where(
+                models.Sentence.id_book == id_book
+            )
+        )
+    ).scalar_one_or_none()
+    await db.execute(
+        delete(models.ReadingJournal).where(
+            models.ReadingJournal.user_id == user_id,
+            models.ReadingJournal.id_book == id_book,
+        )
+    )
+    book.current_paragraph = int(min_p) if min_p is not None else 1
+    await db.flush()
     return True
 
 

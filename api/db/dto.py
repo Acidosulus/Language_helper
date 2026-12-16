@@ -174,6 +174,37 @@ class BookImportOut(BaseModel):
     sentences: int
 
 
+class BookRenameIn(BaseModel):
+    book_name: str
+
+
+class BookRenameOut(BaseModel):
+    status: str = "ok"
+    id_book: int
+    book_name: str
+
+
+class BookProgressPoint(BaseModel):
+    date: str
+    paragraph: Optional[int] = None
+    progress_percent: float = 0
+
+
+class BookDetailsOut(BaseModel):
+    id_book: int
+    book_name: str
+    created_at: Optional[datetime] = None
+    last_read_at: Optional[datetime] = None
+    current_paragraph: Optional[int] = None
+    min_paragraph: Optional[int] = None
+    max_paragraph: Optional[int] = None
+    total_paragraphs: int = 0
+    sentence_count: int = 0
+    progress_percent: float = 0
+    paragraphs_read_24h: int = 0
+    progress_by_date: list[BookProgressPoint] = Field(default_factory=list)
+
+
 class RepeatedToday(BaseModel):
     count: int | None
 

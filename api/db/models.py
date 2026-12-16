@@ -131,6 +131,9 @@ class Book(Base):
         ForeignKey("users.user_id"), nullable=False
     )
     dt: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, server_default=func.now(), nullable=False
+    )
 
     user: Mapped["User"] = relationship(back_populates="books")
     sentences: Mapped[List["Sentence"]] = relationship(

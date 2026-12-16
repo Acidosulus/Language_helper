@@ -507,6 +507,60 @@ async def delete_book_endpoint(
     return {"status": "ok"}
 
 
+@app.get("/api/books/{book_id}", response_model=dto.BookDetailsOut)
+async def get_book_details_endpoint(
+    request: Request,
+    book_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    """Детали книги, прогресс и график прогресса по датам."""
+    user_name = request.session.get("user")
+    if not user_name:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+    details = await books.get_book_details(db, user_name, book_id)
+    if details is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+    return details
+
+
+@app.patch("/api/books/{book_id}", response_model=dto.BookRenameOut)
+async def rename_book_endpoint(
+    request: Request,
+    book_id: int,
+    payload: dto.BookRenameIn,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Переименовывает книгу пользователя."""
+    user_name = request.session.get("user")
+    if not user_name:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+    try:
+        book = await books.rename_book(
+            db, user_name, book_id, payload.book_name
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if book is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+    return dto.BookRenameOut(id_book=book.id_book, book_name=book.book_name)
+
+
+@app.post("/api/books/{book_id}/reset-progress")
+async def reset_book_progress_endpoint(
+    request: Request,
+    book_id: int,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Сбрасывает прогресс чтения и историю чтения книги."""
+    user_name = request.session.get("user")
+    if not user_name:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+    reset = await books.reset_book_progress(db, user_name, book_id)
+    if not reset:
+        raise HTTPException(status_code=404, detail="Book not found")
+    return {"status": "ok"}
+
+
 @app.get("/api/book", response_model=dto.BookWithStatsDTO)
 async def get_book_information(
     request: Request, book_id: int, db: AsyncSession = Depends(get_db)

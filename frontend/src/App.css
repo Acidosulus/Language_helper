@@ -1434,6 +1434,27 @@ a:hover {
   font-size: 0.9rem;
 }
 
+.book-details-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.75rem 1.5rem;
+}
+
+.book-details-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.book-details-label {
+  color: #adb5bd;
+  font-size: 0.82rem;
+}
+
+.book-progress-chart {
+  width: 100%;
+}
+
 .study-words-after-paragraph {
   margin: -0.5rem 0 1rem;
   padding: 0.55rem 0.8rem;

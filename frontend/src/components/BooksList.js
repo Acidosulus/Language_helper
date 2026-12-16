@@ -154,8 +154,8 @@ function BooksList() {
                 </div>
               </div>
               <div className="d-flex gap-2">
-                <Link 
-                  to={`/books/${book.id_book}`} 
+                <Link
+                  to={`/books/${book.id_book}`}
                   className="btn btn-sm btn-outline-secondary"
                 >
                   View Details

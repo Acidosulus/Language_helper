@@ -22,6 +22,7 @@ import SyllableForm from './components/SyllableForm';
 import LearnSyllables from './components/LearnSyllables';
 import BooksList from './components/BooksList';
 import BookImport from './components/BookImport';
+import BookDetails from './components/BookDetails';
 import BookReader from './components/BookReader';
 import AccountSettings from './components/AccountSettings';
 
@@ -210,6 +211,10 @@ function App() {
               <Route
                 path="/books/add"
                 element={user ? <BookImport /> : <Navigate to="/login" />}
+              />
+              <Route
+                path="/books/:id_book"
+                element={user ? <BookDetails /> : <Navigate to="/login" />}
               />
               <Route
                 path="/books/:id_book/read"
