@@ -56,6 +56,8 @@ function BookReader() {
   const [clickUnderline, setClickUnderline] = useState(false);
   const [clickTts, setClickTts] = useState(false);
   const [popupWordTts, setPopupWordTts] = useState(false);
+  const [studyWordsAfterParagraph, setStudyWordsAfterParagraph] =
+    useState(false);
   // Tuning for the reading effects (configured on /settings).
   const [sparkleCount, setSparkleCount] = useState(2);
   const [sparkleInterval, setSparkleInterval] = useState(5);
@@ -220,6 +222,9 @@ function BookReader() {
           }
           if (typeof data.click_tts === 'boolean') setClickTts(data.click_tts);
           if (typeof data.popup_word_tts === 'boolean') setPopupWordTts(data.popup_word_tts);
+          if (typeof data.study_words_after_paragraph === 'boolean') {
+            setStudyWordsAfterParagraph(data.study_words_after_paragraph);
+          }
           if (typeof data.sparkle_count === 'number') setSparkleCount(data.sparkle_count);
           if (typeof data.sparkle_interval === 'number') setSparkleInterval(data.sparkle_interval);
           if (typeof data.sparkle_duration === 'number') setSparkleDuration(data.sparkle_duration);
@@ -663,6 +668,26 @@ function BookReader() {
     fetchStudyWords();
   }, [paragraphs, apiUrl]);
 
+  const getStudyWordsForParagraph = (paragraph) => {
+    if (!paragraph || !studyMap) return [];
+    const text = (paragraph.sentences || [])
+      .map((s) => s.sentence || '')
+      .join(' ');
+    if (!text.trim()) return [];
+    const tokens = text.toLowerCase().match(/[\p{L}\p{N}_'-]+/gu) || [];
+    const seen = new Set();
+    const found = [];
+    tokens.forEach((token) => {
+      if (seen.has(token)) return;
+      const info = studyMap[token];
+      if (info) {
+        seen.add(token);
+        found.push(info);
+      }
+    });
+    return found;
+  };
+
   // Helpers to highlight study words in a sentence
   const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const renderSentence = (text, keyPrefix = '', opts = {}) => {
@@ -1051,8 +1076,13 @@ function BookReader() {
       )}
 
       <div className={`reading-area${readingEffects ? ' reading-effects' : ''}`}>
-        {paragraphs.map((p) => (
-          <div key={p.id_paragraph} className="card mb-3">
+        {paragraphs.map((p) => {
+          const paragraphStudyWords = studyWordsAfterParagraph
+            ? getStudyWordsForParagraph(p)
+            : [];
+          return (
+          <React.Fragment key={p.id_paragraph}>
+          <div className="card mb-3">
             <div className="card-body">
               <p style={{ whiteSpace: 'pre-wrap', textAlign: 'justify', marginBottom: 0 }}>
                 {p.sentences.map((s, idx) => {
@@ -1124,7 +1154,33 @@ function BookReader() {
               </p>
             </div>
           </div>
-        ))}
+          {paragraphStudyWords.length > 0 && (
+            <div className="study-words-after-paragraph">
+              <div className="study-words-after-list">
+                {paragraphStudyWords.map((word) => (
+                  <span
+                    key={String(word.word || '').toLowerCase()}
+                    className="study-words-after-item"
+                  >
+                    <strong>{word.word}</strong>
+                    {word.transcription ? (
+                      <span className="study-word-transcription">
+                        {' '}[{word.transcription}]
+                      </span>
+                    ) : null}
+                    {word.translations ? (
+                      <span className="study-word-translation">
+                        {' — '}{word.translations}
+                      </span>
+                    ) : null}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          </React.Fragment>
+          );
+        })}
         {paragraphs.length === 0 && !loading && (
           <div className="alert alert-info">Нет абзацев для отображения.</div>
         )}

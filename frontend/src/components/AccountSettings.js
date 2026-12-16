@@ -69,6 +69,8 @@ function AccountSettings() {
   const [webClickUnderline, setWebClickUnderline] = useState(false);
   const [webClickTts, setWebClickTts] = useState(false);
   const [webPopupWordTts, setWebPopupWordTts] = useState(false);
+  const [webStudyWordsAfterParagraph, setWebStudyWordsAfterParagraph] =
+    useState(false);
   const [sparkleCount, setSparkleCount] = useState(2);
   const [sparkleInterval, setSparkleInterval] = useState(5);
   const [sparkleDuration, setSparkleDuration] = useState(1.6);
@@ -123,6 +125,9 @@ function AccountSettings() {
       setWebClickUnderline(!!data.web_click_underline);
       setWebClickTts(!!data.web_click_tts);
       setWebPopupWordTts(!!data.web_popup_word_tts);
+      setWebStudyWordsAfterParagraph(
+        !!data.web_study_words_after_paragraph
+      );
       setSparkleCount(data.web_sparkle_count ?? 2);
       setSparkleInterval(data.web_sparkle_interval ?? 5);
       setSparkleDuration(data.web_sparkle_duration ?? 1.6);
@@ -188,6 +193,7 @@ function AccountSettings() {
           web_click_underline: webClickUnderline,
           web_click_tts: webClickTts,
           web_popup_word_tts: webPopupWordTts,
+          web_study_words_after_paragraph: webStudyWordsAfterParagraph,
           web_sparkle_count: Number(sparkleCount),
           web_sparkle_interval: Number(sparkleInterval),
           web_sparkle_duration: Number(sparkleDuration),
@@ -215,6 +221,9 @@ function AccountSettings() {
       setWebClickUnderline(!!data.web_click_underline);
       setWebClickTts(!!data.web_click_tts);
       setWebPopupWordTts(!!data.web_popup_word_tts);
+      setWebStudyWordsAfterParagraph(
+        !!data.web_study_words_after_paragraph
+      );
       setSparkleCount(data.web_sparkle_count ?? 2);
       setSparkleInterval(data.web_sparkle_interval ?? 5);
       setSparkleDuration(data.web_sparkle_duration ?? 1.6);
@@ -612,6 +621,17 @@ function AccountSettings() {
                   }}
                 />
                 Озвучивать предложение по клику на слово в карточке перевода (кнопка 🔊 скрывается)
+              </label>
+              <label className="settings-checkbox">
+                <input
+                  type="checkbox"
+                  checked={webStudyWordsAfterParagraph}
+                  onChange={(e) => {
+                    setWebStudyWordsAfterParagraph(e.target.checked);
+                    setStructureSaved(false);
+                  }}
+                />
+                Показывать слова на изучении после абзаца (перевод и транскрипция)
               </label>
               <div className={`settings-effects${webReadingEffects ? '' : ' settings-effects-muted'}`}>
                 <p className="settings-row">

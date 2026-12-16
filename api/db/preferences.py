@@ -25,6 +25,7 @@ class StructurePreferences:
     web_click_underline: bool = False
     web_click_tts: bool = False
     web_popup_word_tts: bool = False
+    web_study_words_after_paragraph: bool = False
     # Тонкая настройка эффектов чтения.
     web_sparkle_count: int = 2
     web_sparkle_interval: float = 5.0
@@ -47,10 +48,20 @@ async def get_preferences(
     row = result.scalar_one_or_none()
     if row is None:
         return StructurePreferences(
-            model=None, display=None, chunks=False, analysis=None,
-            web_display=None, web_analysis=None, web_chunks=False,
-            web_click_select=False, web_reading_effects=False,
-            web_click_underline=False, translation_model=None,
+            model=None,
+            display=None,
+            chunks=False,
+            analysis=None,
+            web_display=None,
+            web_analysis=None,
+            web_chunks=False,
+            web_click_select=False,
+            web_reading_effects=False,
+            web_click_underline=False,
+            translation_model=None,
+            web_click_tts=False,
+            web_popup_word_tts=False,
+            web_study_words_after_paragraph=False,
         )
     return StructurePreferences(
         model=row.structure_model,
@@ -65,6 +76,9 @@ async def get_preferences(
         web_click_underline=bool(row.web_click_underline),
         web_click_tts=bool(row.web_click_tts),
         web_popup_word_tts=bool(row.web_popup_word_tts),
+        web_study_words_after_paragraph=bool(
+            row.web_study_words_after_paragraph
+        ),
         web_sparkle_count=int(row.web_sparkle_count),
         web_sparkle_interval=float(row.web_sparkle_interval),
         web_sparkle_duration=float(row.web_sparkle_duration),
@@ -91,6 +105,7 @@ async def save_preferences(
     web_click_underline: bool = False,
     web_click_tts: bool = False,
     web_popup_word_tts: bool = False,
+    web_study_words_after_paragraph: bool = False,
     web_sparkle_count: int = 2,
     web_sparkle_interval: float = 5.0,
     web_sparkle_duration: float = 1.6,
@@ -113,6 +128,7 @@ async def save_preferences(
         web_click_underline=web_click_underline,
         web_click_tts=web_click_tts,
         web_popup_word_tts=web_popup_word_tts,
+        web_study_words_after_paragraph=web_study_words_after_paragraph,
         web_sparkle_count=web_sparkle_count,
         web_sparkle_interval=web_sparkle_interval,
         web_sparkle_duration=web_sparkle_duration,
@@ -137,6 +153,9 @@ async def save_preferences(
                 "web_click_underline": stmt.excluded.web_click_underline,
                 "web_click_tts": stmt.excluded.web_click_tts,
                 "web_popup_word_tts": stmt.excluded.web_popup_word_tts,
+                "web_study_words_after_paragraph": (
+                    stmt.excluded.web_study_words_after_paragraph
+                ),
                 "web_sparkle_count": stmt.excluded.web_sparkle_count,
                 "web_sparkle_interval": stmt.excluded.web_sparkle_interval,
                 "web_sparkle_duration": stmt.excluded.web_sparkle_duration,
@@ -161,6 +180,7 @@ async def save_preferences(
         web_click_underline=web_click_underline,
         web_click_tts=web_click_tts,
         web_popup_word_tts=web_popup_word_tts,
+        web_study_words_after_paragraph=web_study_words_after_paragraph,
         web_sparkle_count=web_sparkle_count,
         web_sparkle_interval=web_sparkle_interval,
         web_sparkle_duration=web_sparkle_duration,

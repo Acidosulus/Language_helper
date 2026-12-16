@@ -1487,6 +1487,7 @@ async def get_structure_settings(
         web_click_underline=prefs.web_click_underline,
         web_click_tts=prefs.web_click_tts,
         web_popup_word_tts=prefs.web_popup_word_tts,
+        web_study_words_after_paragraph=(prefs.web_study_words_after_paragraph),
         web_sparkle_count=prefs.web_sparkle_count,
         web_sparkle_interval=prefs.web_sparkle_interval,
         web_sparkle_duration=prefs.web_sparkle_duration,
@@ -1596,6 +1597,11 @@ async def update_structure_settings(
             payload.web_popup_word_tts
             if payload.web_popup_word_tts is not None
             else current.web_popup_word_tts
+        ),
+        web_study_words_after_paragraph=(
+            payload.web_study_words_after_paragraph
+            if payload.web_study_words_after_paragraph is not None
+            else current.web_study_words_after_paragraph
         ),
         web_sparkle_count=(
             max(1, min(8, payload.web_sparkle_count))
@@ -1739,6 +1745,7 @@ async def book_paragraph_structures(
         click_underline=prefs.web_click_underline,
         click_tts=prefs.web_click_tts,
         popup_word_tts=prefs.web_popup_word_tts,
+        study_words_after_paragraph=prefs.web_study_words_after_paragraph,
         sparkle_count=prefs.web_sparkle_count,
         sparkle_interval=prefs.web_sparkle_interval,
         sparkle_duration=prefs.web_sparkle_duration,

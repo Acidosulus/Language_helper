@@ -1434,6 +1434,41 @@ a:hover {
   font-size: 0.9rem;
 }
 
+.study-words-after-paragraph {
+  margin: -0.5rem 0 1rem;
+  padding: 0.55rem 0.8rem;
+  border-left: 3px solid #f0b400;
+  border-radius: 0.35rem;
+  background-color: rgba(255, 243, 205, 0.06);
+  color: #e0e0e0;
+  font-size: 0.95rem;
+}
+
+
+.study-words-after-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+}
+
+.study-words-after-item {
+  line-height: 1.45;
+}
+
+.study-words-after-item strong {
+  color: #fff3cd;
+  font-weight: 600;
+}
+
+.study-words-after-item .study-word-transcription {
+  color: #9ecbff;
+}
+
+.study-words-after-item .study-word-translation {
+  color: #d8d8d8;
+  white-space: pre-line;
+}
+
 .reader-loading-label {
   color: #6fb7ff;
   font-size: 0.9rem;
