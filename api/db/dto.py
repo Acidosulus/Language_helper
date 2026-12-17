@@ -346,6 +346,7 @@ class StructureSettingsIn(BaseModel):
     web_hover_duration: Optional[float] = None
     web_hover_brightness: Optional[int] = None
     translation_model: Optional[str] = None
+    web_morphology_input_mode: Optional[str] = None
 
 
 class StructureDisplayOut(BaseModel):
@@ -378,6 +379,7 @@ class StructureSettingsOut(BaseModel):
     web_hover_duration: float = 0.45
     web_hover_brightness: int = 100
     translation_model: Optional[str] = None
+    web_morphology_input_mode: Optional[str] = None
     default_model: Optional[str] = None
     default_display: str = "emoji"
     models: list[str] = Field(default_factory=list)
@@ -429,3 +431,26 @@ class TelegramPositionIn(BaseModel):
     telegram_user_id: int
     book_id: int
     paragraph: int
+
+
+# ----- Тренировка по морфологии -----
+class MorphologyMorpheme(BaseModel):
+    text: str
+    type: str
+
+
+class MorphologyTaskIn(BaseModel):
+    exclude_words: list[str] = Field(default_factory=list)
+
+
+class MorphologyCheckIn(BaseModel):
+    word: str
+    morphemes: list[MorphologyMorpheme] = Field(default_factory=list)
+
+
+class MorphologyCheckOut(BaseModel):
+    word: str
+    correct_morphemes: list[MorphologyMorpheme] = Field(default_factory=list)
+    percent: int
+    grade: int
+    feedback: Optional[str] = None

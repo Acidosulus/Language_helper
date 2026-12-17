@@ -71,6 +71,7 @@ function AccountSettings() {
   const [webPopupWordTts, setWebPopupWordTts] = useState(false);
   const [webStudyWordsAfterParagraph, setWebStudyWordsAfterParagraph] =
     useState(false);
+  const [morphologyInputMode, setMorphologyInputMode] = useState('boundary');
   const [sparkleCount, setSparkleCount] = useState(2);
   const [sparkleInterval, setSparkleInterval] = useState(5);
   const [sparkleDuration, setSparkleDuration] = useState(1.6);
@@ -128,6 +129,7 @@ function AccountSettings() {
       setWebStudyWordsAfterParagraph(
         !!data.web_study_words_after_paragraph
       );
+      setMorphologyInputMode(data.web_morphology_input_mode || 'boundary');
       setSparkleCount(data.web_sparkle_count ?? 2);
       setSparkleInterval(data.web_sparkle_interval ?? 5);
       setSparkleDuration(data.web_sparkle_duration ?? 1.6);
@@ -194,6 +196,7 @@ function AccountSettings() {
           web_click_tts: webClickTts,
           web_popup_word_tts: webPopupWordTts,
           web_study_words_after_paragraph: webStudyWordsAfterParagraph,
+          web_morphology_input_mode: morphologyInputMode,
           web_sparkle_count: Number(sparkleCount),
           web_sparkle_interval: Number(sparkleInterval),
           web_sparkle_duration: Number(sparkleDuration),
@@ -224,6 +227,7 @@ function AccountSettings() {
       setWebStudyWordsAfterParagraph(
         !!data.web_study_words_after_paragraph
       );
+      setMorphologyInputMode(data.web_morphology_input_mode || 'boundary');
       setSparkleCount(data.web_sparkle_count ?? 2);
       setSparkleInterval(data.web_sparkle_interval ?? 5);
       setSparkleDuration(data.web_sparkle_duration ?? 1.6);
@@ -775,6 +779,30 @@ function AccountSettings() {
               </p>
               <p className="settings-hint">
                 Объяснение предложения всегда использует облачную DeepSeek.
+              </p>
+            </div>
+
+            <div className="settings-group">
+              <h4 className="settings-subtitle">Тренировки (сайт)</h4>
+              <p className="settings-row">
+                <span className="settings-label">Ввод морфем</span>
+                <select
+                  value={morphologyInputMode}
+                  onChange={(e) => {
+                    setMorphologyInputMode(e.target.value);
+                    setStructureSaved(false);
+                  }}
+                >
+                  <option value="boundary">
+                    Границы между буквами
+                  </option>
+                  <option value="fields">
+                    Поля с частями слова
+                  </option>
+                </select>
+              </p>
+              <p className="settings-hint">
+                Способ указания морфем в разделе «Тренировки → Морфология».
               </p>
             </div>
             <div className="settings-actions">

@@ -16,6 +16,7 @@ KIND_LABELS = {
     "translation": "Перевод предложений",
     "phrase_translation": "Перевод фраз",
     "explanation": "Объяснение (LLM)",
+    "morphology": "Морфология (тренировка)",
 }
 
 

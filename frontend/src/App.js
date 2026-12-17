@@ -25,6 +25,9 @@ import BookImport from './components/BookImport';
 import BookDetails from './components/BookDetails';
 import BookReader from './components/BookReader';
 import AccountSettings from './components/AccountSettings';
+import TrainingHome from './components/TrainingHome';
+import MorphologyTraining from './components/MorphologyTraining';
+import TrainingAdmin from './components/TrainingAdmin';
 
 // Create auth context
 export const AuthContext = createContext();
@@ -47,7 +50,11 @@ function App() {
         });
         const data = await response.json();
         if (data.authenticated) {
-          setUser({ username: data.user, email: data.email});
+          setUser({
+            username: data.user,
+            email: data.email,
+            is_admin: !!data.is_admin,
+          });
         }
       } catch (error) {
         console.error('Auth check failed:', error);
@@ -72,7 +79,10 @@ function App() {
       });
       const data = await response.json();
       if (response.ok) {
-        setUser({ username: data.user });
+        setUser({
+          username: data.user,
+          is_admin: !!data.is_admin,
+        });
         return { success: true };
       } else {
         return { success: false, error: data.detail || 'Login failed' };
@@ -136,6 +146,7 @@ function App() {
                   <Link to="/phrases" className="nav-link">Phrases</Link>
                   <Link to="/syllables" className="nav-link">Words</Link>
                   <Link to="/books" className="nav-link">Books</Link>
+                  <Link to="/training" className="nav-link">Тренировки</Link>
                 </div>
               )}
             </div>
@@ -223,6 +234,22 @@ function App() {
               <Route
                 path="/settings"
                 element={user ? <AccountSettings /> : <Navigate to="/login" />}
+              />
+              <Route
+                path="/training"
+                element={user ? <TrainingHome /> : <Navigate to="/login" />}
+              />
+              <Route
+                path="/training/morphology"
+                element={
+                  user ? <MorphologyTraining /> : <Navigate to="/login" />
+                }
+              />
+              <Route
+                path="/training/admin"
+                element={
+                  user ? <TrainingAdmin /> : <Navigate to="/login" />
+                }
               />
             </Routes>
           </main>

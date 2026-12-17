@@ -9,6 +9,7 @@
 import asyncio
 import json
 import logging
+import random
 import re
 from dataclasses import dataclass, field
 from typing import Sequence
@@ -129,11 +130,12 @@ async def _chat(
     max_tokens: int,
     *,
     json_mode: bool = True,
+    temperature: float = 0.2,
 ) -> tuple[str, TokenUsage]:
     payload = {
         "model": settings.DEEPSEEK_MODEL,
         "messages": messages,
-        "temperature": 0.2,
+        "temperature": temperature,
         "max_tokens": max_tokens,
         # Меньше рассуждений — дешевле и быстрее; качество перевода
         # от уровня усилия почти не страдает.
@@ -381,3 +383,276 @@ async def explain_sentence(sentence: str, book_name: str) -> ExplanationResult:
     return ExplanationResult(
         explanation, "deepseek", settings.DEEPSEEK_MODEL, usage
     )
+
+
+# --- Тренировка по морфологии русского языка ---
+
+MORPHEME_TYPES = (
+    "prefix",
+    "root",
+    "suffix",
+    "ending",
+    "postfix",
+    "connecting_vowel",
+)
+
+_MORPHEME_TYPE_ALIASES = {
+    "prefix": "prefix",
+    "приставка": "prefix",
+    "root": "root",
+    "корень": "root",
+    "suffix": "suffix",
+    "суффикс": "suffix",
+    "ending": "ending",
+    "окончание": "ending",
+    "postfix": "postfix",
+    "постфикс": "postfix",
+    "connecting_vowel": "connecting_vowel",
+    "соединительная_гласная": "connecting_vowel",
+    "соединительная гласная": "connecting_vowel",
+    "интерфикс": "connecting_vowel",
+    "interfix": "connecting_vowel",
+}
+
+_MORPHOLOGY_WORD_SYSTEM_PROMPT = (
+    "You are a Russian language teacher preparing morphology exercises. "
+    "Pick one real standard Russian dictionary word familiar to school "
+    "students (never invent words or use rare/obsolete forms) with a rich "
+    "morphemic structure. No hyphens, spaces, abbreviations or proper "
+    "names. Follow the user's constraints but always choose a natural, "
+    "existing word. "
+    'Reply with strict JSON only: {"word": "..."}'
+)
+
+_MORPHOLOGY_WORD_THEMES = (
+    "природа и погода",
+    "школа и учёба",
+    "труд и профессии",
+    "дом и быт",
+    "транспорт и дороги",
+    "искусство и музыка",
+    "спорт и движение",
+    "путешествия",
+    "времена года",
+    "дружба и общение",
+    "техника и изобретения",
+    "город и улица",
+)
+
+_MORPHOLOGY_WORD_STRUCTURES = (
+    "приставка + корень + суффикс + окончание",
+    "приставка + приставка + корень + суффикс + окончание",
+    "корень + суффикс + суффикс + окончание",
+    "приставка + корень + суффикс + суффикс + окончание",
+    "два корня с соединительной гласной + суффикс + окончание",
+    "корень + суффикс + окончание",
+)
+
+_MORPHOLOGY_WORD_POS = ("имя существительное", "имя прилагательное", "глагол")
+
+_MORPHOLOGY_CHECK_SYSTEM_PROMPT = (
+    "You are a strict but fair Russian language teacher. "
+    "You check a learner's morphemic parsing of a Russian word and grade it. "
+    "Allowed morpheme type ids (use only these): "
+    "prefix, root, suffix, ending, postfix, connecting_vowel. "
+    "Russian labels: приставка, корень, суффикс, окончание, постфикс, "
+    "соединительная гласная. "
+    "The correct morphemes must cover the whole word exactly in order, "
+    "without gaps or overlaps, and every morpheme must have the right type. "
+    "Grade scale: 5 = fully correct, 4 = minor mistakes, "
+    "3 = significant but partial, 2 = mostly wrong, 1 = wrong or empty. "
+    "percent is an honest estimate from 0 to 100. "
+    "feedback is a short explanation in Russian (1-3 sentences). "
+    "Reply with strict JSON only: "
+    '{"correct_morphemes": [{"text": "...", "type": "root"}], '
+    '"percent": 0, "grade": 1, "feedback": "..."}'
+)
+
+
+def _extract_json_object(payload: str) -> dict | None:
+    try:
+        data = json.loads(_strip_code_fence(payload))
+    except (ValueError, TypeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _normalize_morpheme_type(value) -> str | None:
+    if not isinstance(value, str):
+        return None
+    key = value.strip().lower().replace("-", "_")
+    return _MORPHEME_TYPE_ALIASES.get(key)
+
+
+def _compact_letters(text: str) -> str:
+    return re.sub(r"\s+", "", text.lower().replace("ё", "е"))
+
+
+def _extract_morphology_word(payload: str) -> str | None:
+    data = _extract_json_object(payload)
+    if not data:
+        return None
+    word = data.get("word")
+    if not isinstance(word, str):
+        return None
+    word = word.strip().lower().strip("«»\"'.,!? ")
+    if not re.fullmatch(r"[а-яё]+", word) or len(word) < 6:
+        return None
+    return word
+
+
+def _extract_morphology_check(payload: str, word: str) -> dict | None:
+    data = _extract_json_object(payload)
+    if data is None:
+        return None
+    raw_items = data.get("correct_morphemes")
+    if not isinstance(raw_items, list) or not raw_items:
+        return None
+    morphemes: list[dict] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            return None
+        text = item.get("text")
+        if not isinstance(text, str) or not text.strip():
+            return None
+        mtype = _normalize_morpheme_type(item.get("type"))
+        if mtype is None:
+            return None
+        morphemes.append({"text": text.strip().lower(), "type": mtype})
+    joined = _compact_letters("".join(m["text"] for m in morphemes))
+    if joined != _compact_letters(word):
+        return None
+    try:
+        percent = int(round(float(data.get("percent"))))
+        grade = int(round(float(data.get("grade"))))
+    except (TypeError, ValueError):
+        return None
+    feedback = data.get("feedback")
+    return {
+        "morphemes": morphemes,
+        "percent": max(0, min(100, percent)),
+        "grade": max(1, min(5, grade)),
+        "feedback": feedback.strip() if isinstance(feedback, str) else "",
+    }
+
+
+@dataclass
+class MorphologyWordResult:
+    word: str
+    provider: str
+    model: str
+    usage: TokenUsage = field(default_factory=TokenUsage)
+
+
+@dataclass
+class MorphologyCheckResult:
+    morphemes: list[dict]
+    percent: int
+    grade: int
+    feedback: str
+    provider: str
+    model: str
+    usage: TokenUsage = field(default_factory=TokenUsage)
+
+
+def _morphology_word_prompt(exclude: Sequence[str]) -> str:
+    pos = random.choice(_MORPHOLOGY_WORD_POS)
+    theme = random.choice(_MORPHOLOGY_WORD_THEMES)
+    structure = random.choice(_MORPHOLOGY_WORD_STRUCTURES)
+    length = random.randint(9, 15)
+    excluded = ", ".join(exclude) if exclude else "none"
+    return (
+        "Give one new Russian exercise word that satisfies these preferences:\n"
+        f"- part of speech: {pos}\n"
+        f"- length about {length} letters\n"
+        f"- morphemic structure: {structure}\n"
+        f"- topic or meaning: {theme}\n"
+        f"- do NOT use any of these words: {excluded}\n"
+        "The word must be a real, natural, commonly known Russian word.\n"
+        'Reply with strict JSON only: {"word": "..."}'
+    )
+
+
+async def generate_morphology_word(
+    exclude: Sequence[str] | None = None,
+) -> MorphologyWordResult:
+    """Придумывает одно сложное по морфемному составу русское слово."""
+    if not settings.DEEPSEEK_API_KEY:
+        raise TranslationError("DEEPSEEK_API_KEY is not set")
+    excluded: list[str] = []
+    for item in exclude or ():
+        word = (item or "").strip().lower()
+        if word and word not in excluded:
+            excluded.append(word)
+    total = TokenUsage()
+    async with httpx.AsyncClient(
+        timeout=settings.TRANSLATION_TIMEOUT_SECONDS
+    ) as client:
+        for _ in range(4):
+            messages = [
+                {"role": "system", "content": _MORPHOLOGY_WORD_SYSTEM_PROMPT},
+                {
+                    "role": "user",
+                    "content": _morphology_word_prompt(excluded),
+                },
+            ]
+            raw, usage = await _chat(
+                client, messages, 2000, temperature=1.0
+            )
+            total = total + usage
+            word = _extract_morphology_word(raw)
+            if word and word not in excluded:
+                return MorphologyWordResult(
+                    word, "deepseek", settings.DEEPSEEK_MODEL, total
+                )
+            if word:
+                excluded.append(word)
+    raise TranslationError("Model returned no valid Russian word")
+
+
+async def check_morphology(
+    word: str, morphemes: Sequence[dict]
+) -> MorphologyCheckResult:
+    """Проверяет разбор слова по морфемам и выставляет процент и оценку."""
+    cleaned_word = (word or "").strip().lower()
+    if not cleaned_word:
+        raise TranslationError("Word is empty")
+    if not settings.DEEPSEEK_API_KEY:
+        raise TranslationError("DEEPSEEK_API_KEY is not set")
+    normalized = []
+    for item in morphemes:
+        text = str(item.get("text") or "").strip().lower()
+        mtype = _normalize_morpheme_type(item.get("type"))
+        if text and mtype:
+            normalized.append({"text": text, "type": mtype})
+    messages = [
+        {"role": "system", "content": _MORPHOLOGY_CHECK_SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": (
+                f'Word: "{cleaned_word}"\n'
+                "Learner's answer (morphemes left to right): "
+                f"{json.dumps(normalized, ensure_ascii=False)}\n\n"
+                "Check the parsing and reply with strict JSON."
+            ),
+        },
+    ]
+    total = TokenUsage()
+    async with httpx.AsyncClient(
+        timeout=settings.TRANSLATION_TIMEOUT_SECONDS
+    ) as client:
+        for _ in range(2):
+            raw, usage = await _chat(client, messages, 4000)
+            total = total + usage
+            parsed = _extract_morphology_check(raw, cleaned_word)
+            if parsed:
+                return MorphologyCheckResult(
+                    morphemes=parsed["morphemes"],
+                    percent=parsed["percent"],
+                    grade=parsed["grade"],
+                    feedback=parsed["feedback"],
+                    provider="deepseek",
+                    model=settings.DEEPSEEK_MODEL,
+                    usage=total,
+                )
+    raise TranslationError("Model returned invalid morphology check")

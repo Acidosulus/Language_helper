@@ -1748,3 +1748,284 @@ a:hover {
 .reader-modal-empty {
   color: #adb5bd;
 }
+
+/* --- Тренировки --- */
+.training-page h2 {
+  color: #4caf50;
+  margin-bottom: 1rem;
+}
+
+.training-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.training-header h2 {
+  margin-bottom: 0;
+}
+
+.training-link {
+  color: #64ffda;
+}
+
+.training-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+}
+
+.training-card {
+  display: block;
+  background: #2d2d2d;
+  border: 1px solid rgba(76, 175, 80, 0.25);
+  border-radius: 10px;
+  padding: 1.25rem;
+  color: #e0e0e0;
+  text-decoration: none;
+  transition: all 0.2s ease;
+}
+
+.training-card:hover {
+  border-color: #4caf50;
+  background: #343434;
+  color: #ffffff;
+  text-decoration: none;
+}
+
+.training-card h3 {
+  color: #64ffda;
+  font-size: 1.15rem;
+  margin-bottom: 0.5rem;
+}
+
+.training-card p {
+  margin: 0;
+  color: #adb5bd;
+  font-size: 0.92rem;
+}
+
+.training-card-admin {
+  border-color: rgba(91, 141, 239, 0.4);
+}
+
+.training-card-admin h3 {
+  color: #8ab4f8;
+}
+
+.morphology-panel {
+  text-align: left;
+}
+
+.morph-task-word {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 1.3rem;
+  margin: 1rem 0;
+}
+
+.morph-task-word strong {
+  color: #64ffda;
+  letter-spacing: 0.08em;
+}
+
+.morph-word-editor {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0;
+  margin: 0.75rem 0 1rem;
+  padding: 0.75rem;
+  background: #1e1e1e;
+  border: 1px solid #444;
+  border-radius: 8px;
+}
+
+.morph-char {
+  font-size: 1.6rem;
+  color: #f0f0f0;
+  padding: 0 0.15rem;
+}
+
+.morph-gap {
+  width: 1.1rem;
+  height: 2.4rem;
+  padding: 0;
+  border: none;
+  border-left: 1px dashed transparent;
+  border-right: 1px dashed transparent;
+  background: transparent;
+  color: #4caf50;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.morph-gap:hover {
+  background: rgba(76, 175, 80, 0.15);
+}
+
+.morph-gap.active {
+  border-left: 2px solid #4caf50;
+  border-right: 2px solid #4caf50;
+  background: rgba(76, 175, 80, 0.18);
+}
+
+.morph-segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.morph-segment {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  background: #262626;
+  border: 1px solid #444;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+}
+
+.morph-segment-text {
+  font-size: 1.1rem;
+  color: #f0f0f0;
+  font-weight: 600;
+}
+
+.morph-segment select,
+.morph-field-row select,
+.morph-field-row input {
+  background: #1e1e1e;
+  color: #f0f0f0;
+  border: 1px solid #444;
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+}
+
+.morph-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.morph-field-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.morph-field-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.morph-preview {
+  margin: 0;
+  color: #adb5bd;
+}
+
+.morph-preview strong {
+  color: #64ffda;
+}
+
+.morph-actions {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.morph-result {
+  margin-top: 1.25rem;
+  padding: 1rem;
+  background: #1e1e1e;
+  border: 1px solid rgba(76, 175, 80, 0.35);
+  border-radius: 10px;
+}
+
+.morph-result-word {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
+}
+
+.morph-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.4rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: #2a2a2a;
+}
+
+.morph-chip-text {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.morph-chip-type {
+  font-size: 0.75rem;
+  color: #adb5bd;
+}
+
+.morph-chip-prefix {
+  border-color: #5b8def;
+  background: rgba(91, 141, 239, 0.15);
+}
+
+.morph-chip-root {
+  border-color: #43a047;
+  background: rgba(67, 160, 71, 0.15);
+}
+
+.morph-chip-suffix {
+  border-color: #e0b400;
+  background: rgba(224, 180, 0, 0.15);
+}
+
+.morph-chip-ending {
+  border-color: #a35de8;
+  background: rgba(163, 93, 232, 0.15);
+}
+
+.morph-chip-postfix {
+  border-color: #ef6c6c;
+  background: rgba(239, 108, 108, 0.15);
+}
+
+.morph-chip-connecting_vowel {
+  border-color: #4dd0e1;
+  background: rgba(77, 208, 225, 0.15);
+}
+
+.morph-metrics {
+  display: flex;
+  gap: 1.5rem;
+  color: #e0e0e0;
+  margin-bottom: 0.5rem;
+}
+
+.morph-metric strong {
+  color: #64ffda;
+}
+
+.morph-feedback {
+  margin: 0;
+  color: #adb5bd;
+}
+
+.training-user-row {
+  cursor: pointer;
+}
+
+.training-user-row.selected td {
+  background-color: rgba(76, 175, 80, 0.22) !important;
+}

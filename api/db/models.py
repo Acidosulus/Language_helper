@@ -5,12 +5,14 @@ from sqlalchemy import (
     Text,
     String,
     ForeignKey,
+    Index,
     TIMESTAMP,
     BigInteger,
     LargeBinary,
     DateTime,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship, Mapped, mapped_column
 
 from typing import Optional, List
@@ -428,6 +430,8 @@ class UserPreference(Base):
     )
     # Общая для бота и сайта модель перевода: deepseek | opus.
     translation_model: Mapped[Optional[str]] = mapped_column(Text)
+    # Способ ввода морфем в тренировке: boundary | fields.
+    web_morphology_input_mode: Mapped[Optional[str]] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, server_default=func.now()
     )
@@ -477,4 +481,46 @@ class UserUsageLog(Base):
         return (
             f"<UserUsageLog(user_id={self.user_id}, kind={self.kind!r}, "
             f"duration_ms={self.duration_ms})>"
+        )
+
+
+class TrainingAttempt(Base):
+    """Ответ пользователя в разделе тренировок."""
+
+    __tablename__ = "training_attempts"
+    __table_args__ = (
+        Index(
+            "ix_training_attempts_user_created",
+            "user_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        BigInteger, primary_key=True, autoincrement=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False
+    )
+    # Раздел тренировок: пока только morphology.
+    section: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default="morphology"
+    )
+    word: Mapped[str] = mapped_column(Text, nullable=False)
+    # Список морфем: [{"text": "...", "type": "root"}, ...].
+    user_answer: Mapped[list] = mapped_column(JSONB, nullable=False)
+    correct_answer: Mapped[list] = mapped_column(JSONB, nullable=False)
+    correct_percent: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0
+    )
+    grade: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    feedback: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, server_default=func.now()
+    )
+
+    def __repr__(self):
+        return (
+            f"<TrainingAttempt(id={self.id}, user_id={self.user_id}, "
+            f"word={self.word!r}, grade={self.grade})>"
         )

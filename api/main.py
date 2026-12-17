@@ -1,7 +1,7 @@
 from typing import Literal, Optional
 
 from fastapi import FastAPI, Request, Form, Depends, HTTPException, Response
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import secrets
 import uuid
@@ -35,8 +35,11 @@ from db.dto import SyllablesInTextIn
 from wooordhunt import parser
 from settings import Settings
 from translate import (
+    MORPHEME_TYPES,
     TranslationError,
+    check_morphology,
     explain_sentence,
+    generate_morphology_word,
     translate_phrases,
     translate_sentences,
 )
@@ -156,7 +159,7 @@ async def dbapi_error_handler(request: Request, exc: DBAPIError):
     )
 
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 
 async def get_current_user(
@@ -246,7 +249,11 @@ async def login(
     if not user or not pwd_context.verify(password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Неверные данные")
     request.session["user"] = user.name
-    return {"message": "Вход выполнен", "user": user.name}
+    return {
+        "message": "Вход выполнен",
+        "user": user.name,
+        "is_admin": user.name == "admin",
+    }
 
 
 @app.post("/api/logout")
@@ -277,6 +284,7 @@ async def me(request: Request, db: AsyncSession = Depends(get_db)):
         "authenticated": True,
         "user": user.name,
         "email": "emty@email.dummy",
+        "is_admin": user.name == "admin",
     }
 
 
@@ -1202,6 +1210,15 @@ def _resolve_web_analysis(requested: Optional[str]) -> str:
 
 TRANSLATION_MODELS = {"deepseek", "opus"}
 
+MORPHOLOGY_INPUT_MODES = {"boundary", "fields"}
+
+
+def _resolve_morphology_input_mode(requested: Optional[str]) -> str:
+    """Способ ввода морфем в тренировке (по умолчанию — границы)."""
+    if requested in MORPHOLOGY_INPUT_MODES:
+        return requested
+    return "boundary"
+
 
 def _resolve_translation_model(requested: Optional[str]) -> str:
     """Модель перевода: облачный DeepSeek или локальный OPUS-MT."""
@@ -1549,6 +1566,9 @@ async def get_structure_settings(
         web_hover_duration=prefs.web_hover_duration,
         web_hover_brightness=prefs.web_hover_brightness,
         translation_model=_resolve_translation_model(prefs.translation_model),
+        web_morphology_input_mode=_resolve_morphology_input_mode(
+            prefs.web_morphology_input_mode
+        ),
         default_model=structure_service.default_model(),
         default_display=DEFAULT_STRUCTURE_DISPLAY,
         models=structure_service.available_models(),
@@ -1595,6 +1615,13 @@ async def update_structure_settings(
         and payload.translation_model not in TRANSLATION_MODELS
     ):
         raise HTTPException(status_code=400, detail="Unknown translation model")
+    if (
+        payload.web_morphology_input_mode is not None
+        and payload.web_morphology_input_mode not in MORPHOLOGY_INPUT_MODES
+    ):
+        raise HTTPException(
+            status_code=400, detail="Unknown morphology input mode"
+        )
 
     current = await user_preferences.get_preferences(db, current_user.user_id)
     await user_preferences.save_preferences(
@@ -1692,6 +1719,11 @@ async def update_structure_settings(
             if payload.translation_model is not None
             else current.translation_model
         ),
+        web_morphology_input_mode=(
+            payload.web_morphology_input_mode
+            if payload.web_morphology_input_mode is not None
+            else current.web_morphology_input_mode
+        ),
     )
     return await get_structure_settings(current_user=current_user, db=db)
 
@@ -1715,6 +1747,277 @@ async def get_account_storage(
 ):
     """Оценка занятого места в БД по видам объектов пользователя."""
     return await usage_log.get_storage_summary(db, current_user.user_id)
+
+
+async def require_admin(
+    current_user: models.User = Depends(get_current_user),
+) -> models.User:
+    if current_user.name != "admin":
+        raise HTTPException(
+            status_code=403, detail="Доступ только для администратора"
+        )
+    return current_user
+
+
+@app.post("/api/training/morphology/task")
+async def morphology_task(
+    payload: Optional[dto.MorphologyTaskIn] = None,
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Сгенерировать слово для тренировки по морфологии."""
+    excluded: list[str] = []
+    if payload is not None:
+        for item in payload.exclude_words:
+            word = (item or "").strip().lower()
+            if word and word not in excluded:
+                excluded.append(word)
+    recent_words = (
+        await db.execute(
+            select(models.TrainingAttempt.word)
+            .where(
+                models.TrainingAttempt.user_id == current_user.user_id,
+                models.TrainingAttempt.section == "morphology",
+            )
+            .order_by(models.TrainingAttempt.created_at.desc())
+            .limit(20)
+        )
+    ).scalars().all()
+    for word in recent_words:
+        word = (word or "").strip().lower()
+        if word and word not in excluded:
+            excluded.append(word)
+
+    started = time.perf_counter()
+    try:
+        result = await generate_morphology_word(exclude=excluded)
+    except TranslationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    await usage_log.record(
+        db,
+        current_user.user_id,
+        "morphology",
+        provider=result.provider,
+        model=result.model,
+        duration_ms=duration_ms,
+        input_tokens=result.usage.input_tokens,
+        output_tokens=result.usage.output_tokens,
+        reasoning_tokens=result.usage.reasoning_tokens,
+    )
+    return {"word": result.word}
+
+
+@app.post(
+    "/api/training/morphology/check",
+    response_model=dto.MorphologyCheckOut,
+)
+async def morphology_check(
+    payload: dto.MorphologyCheckIn,
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Проверить разбор слова по морфемам и сохранить ответ."""
+    word = (payload.word or "").strip().lower()
+    if not word:
+        raise HTTPException(status_code=400, detail="Слово не задано")
+    morphemes: list[dict] = []
+    for item in payload.morphemes:
+        text = item.text.strip().lower()
+        if not text:
+            continue
+        if item.type not in MORPHEME_TYPES:
+            raise HTTPException(
+                status_code=400, detail="Неизвестный тип морфемы"
+            )
+        morphemes.append({"text": text, "type": item.type})
+    if not morphemes:
+        raise HTTPException(
+            status_code=400, detail="Укажите морфемы слова"
+        )
+
+    started = time.perf_counter()
+    try:
+        result = await check_morphology(word, morphemes)
+    except TranslationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    await usage_log.record(
+        db,
+        current_user.user_id,
+        "morphology",
+        provider=result.provider,
+        model=result.model,
+        duration_ms=duration_ms,
+        input_tokens=result.usage.input_tokens,
+        output_tokens=result.usage.output_tokens,
+        reasoning_tokens=result.usage.reasoning_tokens,
+    )
+    db.add(
+        models.TrainingAttempt(
+            user_id=current_user.user_id,
+            section="morphology",
+            word=word,
+            user_answer=morphemes,
+            correct_answer=result.morphemes,
+            correct_percent=float(result.percent),
+            grade=result.grade,
+            feedback=result.feedback or None,
+        )
+    )
+    await db.flush()
+    return dto.MorphologyCheckOut(
+        word=word,
+        correct_morphemes=[
+            dto.MorphologyMorpheme(**item)
+            for item in result.morphemes
+        ],
+        percent=result.percent,
+        grade=result.grade,
+        feedback=result.feedback or None,
+    )
+
+
+@app.get("/api/admin/training/summary")
+async def admin_training_summary(
+    days: int = 30,
+    current_user: models.User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Статистика тренировок по пользователям и дням (для admin)."""
+    days = max(1, min(days, 365))
+    since = datetime.utcnow() - timedelta(days=days)
+    A = models.TrainingAttempt
+    U = models.User
+    stmt = (
+        select(
+            A.user_id,
+            U.name,
+            func.date_trunc("day", A.created_at).label("day"),
+            func.count(A.id),
+            func.avg(A.correct_percent),
+            func.sum(A.grade),
+        )
+        .join(U, U.user_id == A.user_id)
+        .where(A.created_at >= since)
+        .group_by(A.user_id, U.name, "day")
+        .order_by(U.name, "day")
+    )
+    rows = (await db.execute(stmt)).all()
+    users: dict[int, dict] = {}
+    for (user_id, username, day, count, avg_percent, grade_sum) in rows:
+        entry = users.setdefault(
+            user_id,
+            {
+                "user_id": user_id,
+                "username": username,
+                "total_attempts": 0,
+                "percent_sum": 0.0,
+                "grade_sum": 0,
+                "daily": {},
+            },
+        )
+        cnt = int(count or 0)
+        pct = float(avg_percent or 0)
+        gsum = int(grade_sum or 0)
+        entry["total_attempts"] += cnt
+        entry["percent_sum"] += pct * cnt
+        entry["grade_sum"] += gsum
+        date_key = day.strftime("%Y-%m-%d") if day else None
+        daily = entry["daily"].setdefault(
+            date_key,
+            {"date": date_key, "count": 0, "percent_sum": 0.0, "grade_sum": 0},
+        )
+        daily["count"] += cnt
+        daily["percent_sum"] += pct * cnt
+        daily["grade_sum"] += gsum
+
+    result_users = []
+    for entry in users.values():
+        total = entry["total_attempts"] or 0
+        daily_rows = []
+        for daily in sorted(
+            entry["daily"].values(), key=lambda item: item["date"] or ""
+        ):
+            cnt = daily["count"] or 0
+            daily_rows.append(
+                {
+                    "date": daily["date"],
+                    "count": cnt,
+                    "avg_percent": (
+                        round(daily["percent_sum"] / cnt, 1) if cnt else 0.0
+                    ),
+                    "avg_grade": (
+                        round(daily["grade_sum"] / cnt, 2) if cnt else 0.0
+                    ),
+                    "grade_sum": daily["grade_sum"],
+                }
+            )
+        result_users.append(
+            {
+                "user_id": entry["user_id"],
+                "username": entry["username"],
+                "total_attempts": total,
+                "avg_percent": (
+                    round(entry["percent_sum"] / total, 1) if total else 0.0
+                ),
+                "avg_grade": (
+                    round(entry["grade_sum"] / total, 2) if total else 0.0
+                ),
+                "grade_sum": entry["grade_sum"],
+                "daily": daily_rows,
+            }
+        )
+    return {"days": days, "users": result_users}
+
+
+@app.get("/api/admin/training/attempts")
+async def admin_training_attempts(
+    user_id: Optional[int] = None,
+    days: int = 30,
+    section: Optional[str] = None,
+    limit: int = 200,
+    current_user: models.User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Список ответов пользователей в тренировках (для admin)."""
+    days = max(1, min(days, 365))
+    limit = max(1, min(limit, 1000))
+    since = datetime.utcnow() - timedelta(days=days)
+    A = models.TrainingAttempt
+    U = models.User
+    stmt = (
+        select(A, U.name)
+        .join(U, U.user_id == A.user_id)
+        .where(A.created_at >= since)
+        .order_by(A.created_at.desc())
+        .limit(limit)
+    )
+    if user_id is not None:
+        stmt = stmt.where(A.user_id == user_id)
+    if section:
+        stmt = stmt.where(A.section == section)
+    rows = (await db.execute(stmt)).all()
+    return [
+        {
+            "id": attempt.id,
+            "user_id": attempt.user_id,
+            "username": username,
+            "section": attempt.section,
+            "word": attempt.word,
+            "user_answer": attempt.user_answer,
+            "correct_answer": attempt.correct_answer,
+            "percent": attempt.correct_percent,
+            "grade": attempt.grade,
+            "feedback": attempt.feedback,
+            "created_at": (
+                attempt.created_at.isoformat()
+                if attempt.created_at
+                else None
+            ),
+        }
+        for attempt, username in rows
+    ]
 
 
 @app.post("/api/structure/preview")

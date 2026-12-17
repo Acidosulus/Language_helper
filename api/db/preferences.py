@@ -35,6 +35,8 @@ class StructurePreferences:
     web_hover_brightness: int = 100
     # deepseek | opus (общая для бота и сайта)
     translation_model: Optional[str] = None
+    # boundary | fields — способ ввода морфем в тренировке.
+    web_morphology_input_mode: Optional[str] = None
 
 
 async def get_preferences(
@@ -59,6 +61,7 @@ async def get_preferences(
             web_reading_effects=False,
             web_click_underline=False,
             translation_model=None,
+            web_morphology_input_mode=None,
             web_click_tts=False,
             web_popup_word_tts=False,
             web_study_words_after_paragraph=False,
@@ -86,6 +89,7 @@ async def get_preferences(
         web_hover_duration=float(row.web_hover_duration),
         web_hover_brightness=int(row.web_hover_brightness),
         translation_model=row.translation_model,
+        web_morphology_input_mode=row.web_morphology_input_mode,
     )
 
 
@@ -113,6 +117,7 @@ async def save_preferences(
     web_hover_duration: float = 0.45,
     web_hover_brightness: int = 100,
     translation_model: Optional[str] = None,
+    web_morphology_input_mode: Optional[str] = None,
 ) -> StructurePreferences:
     stmt = insert(models.UserPreference).values(
         user_id=user_id,
@@ -136,6 +141,7 @@ async def save_preferences(
         web_hover_duration=web_hover_duration,
         web_hover_brightness=web_hover_brightness,
         translation_model=translation_model,
+        web_morphology_input_mode=web_morphology_input_mode,
     )
     await db.execute(
         stmt.on_conflict_do_update(
@@ -163,6 +169,9 @@ async def save_preferences(
                 "web_hover_duration": stmt.excluded.web_hover_duration,
                 "web_hover_brightness": stmt.excluded.web_hover_brightness,
                 "translation_model": stmt.excluded.translation_model,
+                "web_morphology_input_mode": (
+                    stmt.excluded.web_morphology_input_mode
+                ),
                 "updated_at": func.now(),
             },
         )
@@ -188,4 +197,5 @@ async def save_preferences(
         web_hover_duration=web_hover_duration,
         web_hover_brightness=web_hover_brightness,
         translation_model=translation_model,
+        web_morphology_input_mode=web_morphology_input_mode,
     )
