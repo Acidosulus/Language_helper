@@ -13,6 +13,18 @@ services:
     depends_on:
       - api
 
+  frontend-vanilla:
+    container_name: lang-helper-nginx-vanilla
+    build:
+      context: .
+      dockerfile: deployment/Dockerfile_nginx_vanilla
+    ports:
+      - "8444:8444"
+    networks:
+      - lang-helper-net
+    depends_on:
+      - api
+
   api:
     container_name: language-helper-api
     build:

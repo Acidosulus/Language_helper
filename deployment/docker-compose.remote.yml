@@ -95,11 +95,12 @@ services:
       - lang-helper-net
 
   frontend:
+    # Vanilla JS frontend served by nginx (listens on 8444 inside the container).
     image: lang-helper-nginx:latest
     container_name: lang-helper-nginx
     restart: unless-stopped
     ports:
-      - "${FRONTEND_PORT}:8443"
+      - "${FRONTEND_PORT}:8444"
     depends_on:
       - api
     networks:

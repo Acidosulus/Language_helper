@@ -44,8 +44,8 @@ fi
 echo "==> [1/8] Building API image ($API_IMAGE)"
 docker build -f deployment/Dockerfile_api -t "$API_IMAGE" .
 
-echo "==> [2/8] Building nginx/frontend image ($NGINX_IMAGE)"
-docker build -f deployment/Dockerfile_nginx -t "$NGINX_IMAGE" .
+echo "==> [2/8] Building nginx/frontend image ($NGINX_IMAGE, vanilla)"
+docker build -f deployment/Dockerfile_nginx_vanilla -t "$NGINX_IMAGE" .
 
 echo "==> [3/8] Building bot image ($BOT_IMAGE)"
 docker build -f deployment/Dockerfile_bot -t "$BOT_IMAGE" .

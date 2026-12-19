@@ -1,0 +1,15 @@
+# Serves the vanilla JS/HTML/CSS frontend in its own nginx container.
+# No Node build step: the static files are copied as-is.
+
+FROM nginx:alpine
+
+COPY deployment/nginx.container.vanilla.conf /etc/nginx/nginx.conf
+
+COPY deployment/certs/server.pem /etc/nginx/server.pem
+COPY deployment/certs/server-key.pem /etc/nginx/server-key.pem
+
+COPY frontend-vanilla /usr/share/nginx/html/
+
+EXPOSE 8444
+
+CMD ["nginx", "-g", "daemon off;"]

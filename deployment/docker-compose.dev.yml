@@ -102,6 +102,17 @@ services:
       - api
     networks:
       - lang-helper-dev-net
+
+  frontend-vanilla:
+    image: lang-helper-nginx-vanilla:latest
+    container_name: lang-helper-dev-nginx-vanilla
+    restart: unless-stopped
+    ports:
+      - "${DEV_FRONTEND_VANILLA_PORT:-8444}:8444"
+    depends_on:
+      - api
+    networks:
+      - lang-helper-dev-net
 networks:
   lang-helper-dev-net:
     driver: bridge
