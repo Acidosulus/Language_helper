@@ -182,8 +182,15 @@ function buildStructureSection(state, actions) {
     h('p', { className: 'settings-hint' }, 'Способ указания морфем в разделе «Тренировки → Морфология».'),
   );
 
+  const activityGroup = h('div', { className: 'settings-group' },
+    h('h4', { className: 'settings-subtitle' }, 'Журналы активности (сайт)'),
+    checkboxRow('Хранить историю переходов по плиткам (время и ссылка)', s.logTileClicks, (v) => { s.logTileClicks = v; s.structureSaved = false; actions.rerender(); }),
+    checkboxRow('Хранить историю поисковых запросов (поисковик, время, запрос)', s.logSearchQueries, (v) => { s.logSearchQueries = v; s.structureSaved = false; actions.rerender(); }),
+    h('p', { className: 'settings-hint' }, 'Истории доступны во вкладках «Лог переходов» и «Лог запросов». Пока журнал выключен, новые события не записываются.'),
+  );
+
   children.push(
-    telegramGroup, browserGroup, modelGroup, translationGroup, morphologyGroup,
+    telegramGroup, browserGroup, activityGroup, modelGroup, translationGroup, morphologyGroup,
     h('div', { className: 'settings-actions' },
       h('button', { type: 'button', className: 'nav-button', disabled: s.structureSaving, onclick: actions.saveStructureSettings },
         s.structureSaved ? 'Сохранено' : s.structureSaving ? 'Сохраняем…' : 'Сохранить настройки разбора'),

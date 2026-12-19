@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.exc import OperationalError, DBAPIError
 
 from db import syllables, books, phrases, models, dto, pages, telegram, users
+from db import activity as activity_log
 from db import preferences as user_preferences
 from db import translations as sentence_cache
 from db import usage as usage_log
@@ -1570,6 +1571,8 @@ async def get_structure_settings(
         web_morphology_input_mode=_resolve_morphology_input_mode(
             prefs.web_morphology_input_mode
         ),
+        log_tile_clicks=prefs.log_tile_clicks,
+        log_search_queries=prefs.log_search_queries,
         default_model=structure_service.default_model(),
         default_display=DEFAULT_STRUCTURE_DISPLAY,
         models=structure_service.available_models(),
@@ -1730,6 +1733,16 @@ async def update_structure_settings(
             if payload.web_morphology_input_mode is not None
             else current.web_morphology_input_mode
         ),
+        log_tile_clicks=(
+            payload.log_tile_clicks
+            if payload.log_tile_clicks is not None
+            else current.log_tile_clicks
+        ),
+        log_search_queries=(
+            payload.log_search_queries
+            if payload.log_search_queries is not None
+            else current.log_search_queries
+        ),
     )
     return await get_structure_settings(current_user=current_user, db=db)
 
@@ -1753,6 +1766,127 @@ async def get_account_storage(
 ):
     """Оценка занятого места в БД по видам объектов пользователя."""
     return await usage_log.get_storage_summary(db, current_user.user_id)
+
+
+@app.post("/api/activity/tile-click")
+async def log_tile_click(
+    payload: dto.TileClickLogIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Записывает переход по плитке, если у пользователя включён журнал."""
+    username = request.session.get("user")
+    if not username:
+        return {"recorded": False}
+    user_id = await users.aget_user_id(db, username)
+    if not user_id:
+        return {"recorded": False}
+    prefs = await user_preferences.get_preferences(db, user_id)
+    if not prefs.log_tile_clicks:
+        return {"recorded": False}
+    recorded = await activity_log.record_tile_click(
+        db,
+        user_id,
+        url=payload.url,
+        tile_id=payload.tile_id,
+        tile_name=payload.tile_name,
+    )
+    return {"recorded": recorded}
+
+
+@app.post("/api/activity/search")
+async def log_search_query(
+    payload: dto.SearchQueryLogIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Записывает поисковый запрос, если у пользователя включён журнал."""
+    username = request.session.get("user")
+    if not username:
+        return {"recorded": False}
+    user_id = await users.aget_user_id(db, username)
+    if not user_id:
+        return {"recorded": False}
+    prefs = await user_preferences.get_preferences(db, user_id)
+    if not prefs.log_search_queries:
+        return {"recorded": False}
+    recorded = await activity_log.record_search_query(
+        db,
+        user_id,
+        engine=payload.engine,
+        query=payload.query,
+    )
+    return {"recorded": recorded}
+
+
+@app.get("/api/account/click-log")
+async def get_click_log(
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    q: str = "",
+    sort: Literal["time", "url", "tile"] = "time",
+    order: Literal["asc", "desc"] = "desc",
+    limit: int = 100,
+    offset: int = 0,
+):
+    """Журнал переходов по плиткам с фильтром, сортировкой и гистограммой."""
+    return await activity_log.get_tile_click_log(
+        db,
+        current_user.user_id,
+        q=q,
+        sort=sort,
+        order=order,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@app.delete("/api/account/click-log")
+async def clear_click_log(
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Очищает историю переходов по плиткам."""
+    removed = await activity_log.clear_tile_click_log(
+        db, current_user.user_id
+    )
+    return {"removed": removed}
+
+
+@app.get("/api/account/search-log")
+async def get_search_log(
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    q: str = "",
+    engine: str = "",
+    sort: Literal["time", "query", "engine"] = "time",
+    order: Literal["asc", "desc"] = "desc",
+    limit: int = 100,
+    offset: int = 0,
+):
+    """Журнал поисковых запросов с фильтром, сортировкой и гистограммой."""
+    return await activity_log.get_search_query_log(
+        db,
+        current_user.user_id,
+        q=q,
+        engine=engine,
+        sort=sort,
+        order=order,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@app.delete("/api/account/search-log")
+async def clear_search_log(
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Очищает историю поисковых запросов."""
+    removed = await activity_log.clear_search_query_log(
+        db, current_user.user_id
+    )
+    return {"removed": removed}
 
 
 async def require_admin(

@@ -9,7 +9,7 @@ SSH_KEY="${SSH_KEY:-$HOME/.ssh/lang_helper_key}"
 SSH_HOST="${SSH_HOST:-acidos@192.168.0.19}"
 REMOTE_DIR="${REMOTE_DIR:-/home/acidos/lang-helper}"
 API_IMAGE="${API_IMAGE:-language-helper-api:latest}"
-NGINX_IMAGE="${NGINX_IMAGE:-lang-helper-nginx:latest}"
+NGINX_IMAGE="${NGINX_IMAGE:-lang-helper-nginx-vanilla:latest}"
 BOT_IMAGE="${BOT_IMAGE:-language-helper-bot:latest}"
 OPUS_IMAGE="${OPUS_IMAGE:-language-helper-opus:latest}"
 MKCERT_BIN="${MKCERT_BIN:-/mnt/c/ProgramData/chocolatey/bin/mkcert.exe}"
@@ -44,7 +44,7 @@ fi
 echo "==> [1/8] Building API image ($API_IMAGE)"
 docker build -f deployment/Dockerfile_api -t "$API_IMAGE" .
 
-echo "==> [2/8] Building nginx/frontend image ($NGINX_IMAGE, vanilla)"
+echo "==> [2/8] Building nginx/vanilla frontend image ($NGINX_IMAGE)"
 docker build -f deployment/Dockerfile_nginx_vanilla -t "$NGINX_IMAGE" .
 
 echo "==> [3/8] Building bot image ($BOT_IMAGE)"

@@ -435,6 +435,13 @@ class UserPreference(Base):
     translation_model: Mapped[Optional[str]] = mapped_column(Text)
     # Способ ввода морфем в тренировке: boundary | fields.
     web_morphology_input_mode: Mapped[Optional[str]] = mapped_column(Text)
+    # Журналирование переходов по плиткам и поисковых запросов (сайт).
+    log_tile_clicks: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
+    log_search_queries: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, server_default=func.now()
     )
@@ -526,4 +533,69 @@ class TrainingAttempt(Base):
         return (
             f"<TrainingAttempt(id={self.id}, user_id={self.user_id}, "
             f"word={self.word!r}, grade={self.grade})>"
+        )
+
+
+class TileClickLog(Base):
+    """Журнал переходов по плиткам стартовой страницы."""
+
+    __tablename__ = "tile_click_log"
+    __table_args__ = (
+        Index(
+            "ix_tile_click_log_user_created",
+            "user_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        BigInteger, primary_key=True, autoincrement=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False
+    )
+    # Плитка могла быть удалена — храним id и снимок названия/ссылки.
+    tile_id: Mapped[Optional[int]] = mapped_column(Integer)
+    tile_name: Mapped[Optional[str]] = mapped_column(Text)
+    url: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, server_default=func.now()
+    )
+
+    def __repr__(self):
+        return (
+            f"<TileClickLog(id={self.id}, user_id={self.user_id}, "
+            f"url={self.url!r})>"
+        )
+
+
+class SearchQueryLog(Base):
+    """Журнал поисковых запросов пользователя."""
+
+    __tablename__ = "search_query_log"
+    __table_args__ = (
+        Index(
+            "ix_search_query_log_user_created",
+            "user_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        BigInteger, primary_key=True, autoincrement=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False
+    )
+    # google | yandex | youtube | wikipedia (или иной ключ поисковика).
+    engine: Mapped[str] = mapped_column(Text, nullable=False)
+    query: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, server_default=func.now()
+    )
+
+    def __repr__(self):
+        return (
+            f"<SearchQueryLog(id={self.id}, user_id={self.user_id}, "
+            f"engine={self.engine!r}, query={self.query!r})>"
         )

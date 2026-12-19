@@ -329,6 +329,18 @@ export async function renderHomePage(root) {
             rel: 'noopener noreferrer',
             className: 'tile-link',
             'aria-label': tile.name,
+            onclick: () => {
+              if (editMode) return;
+              apiFetch('/activity/tile-click', {
+                method: 'POST',
+                body: {
+                  tile_id: Number(tile.tile_id),
+                  tile_name: tile.name,
+                  url: tile.hyperlink || '',
+                },
+                keepalive: true,
+              }).catch(() => {});
+            },
           },
             h('div', { className: 'tile-img-wrap' },
               h('img', { src: iconSrc, alt: tile.name, onerror: () => {} }),

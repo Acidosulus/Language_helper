@@ -106,7 +106,8 @@ e2e на стенде не прогнать; сообщи пользовател
 | DEV-сеть | `lang-helper-dev-net` |
 | DEV-БД | `localhost:5433`, user `postgres`, password `123`, db `language` |
 | DEV API | `http://localhost:8000/api/me` |
-| DEV frontend | `https://localhost:8443` |
+| DEV frontend (vanilla, основной) | `https://localhost:8443` |
+| DEV frontend (React, легаси) | `https://localhost:8444` |
 | Образы | `language-helper-api:latest`, `lang-helper-nginx:latest` |
 | PROD | `acidos@192.168.0.19`, `~/lang-helper`, порты 8001/8443 |
 
@@ -640,10 +641,21 @@ Windows-представление текущего репозитория.
   `web_popup_word_tts`) — две галочки в блоке «Браузер (сайт)»; отдаются в
   `/structures` как `click_tts` и `popup_word_tts`. При `click_tts` клик по
   предложению в ридере вызывает `playSentenceTTS`, а кнопка 🔊 после
-  предложения скрывается. При `popup_word_tts` клик по слову
+  предложения скрывается). При `popup_word_tts` клик по слову
   (`.reading-word`/`.study-word`) в карточке перевода озвучивает всё
   предложение (`handlePopupWordClick`, `stopPropagation` чтобы окно не
   закрылось), а кнопка 🔊 в шапке карточки скрывается.
+- **Журналы переходов и поиска** (миграция `o6e7f8a9b0c1`): таблицы
+  `tile_click_log` (`tile_id`, `tile_name`, `url`, `created_at`) и
+  `search_query_log` (`engine`, `query`, `created_at`), снимки названия/ссылки
+  переживают удаление плитки. Запись — `POST /api/activity/tile-click` и
+  `POST /api/activity/search` (при выключенном флаге `log_tile_clicks` /
+  `log_search_queries` в `user_preferences` возвращают `recorded: false`).
+  Ванильный фронт шлёт их с `keepalive` из `home.js` (клик по плитке) и
+  `search-bar.js` (поиск). Чтение/очистка — `GET/DELETE /api/account/click-log`
+  и `/api/account/search-log` (фильтр `q`, сортировка, гистограмма; для поиска
+  ещё фильтр `engine`). Вкладки «Лог переходов» и «Лог запросов» — компонент
+  `activity-log.js`, настройки — группа «Журналы активности (сайт)».
 
 ## 15. Перевод: DeepSeek и локальный OPUS-MT
 
@@ -671,3 +683,29 @@ Windows-представление текущего репозитория.
   `deploy_remote.sh` собирает и отправляет 4 образа (api, nginx, bot, opus).
 - Сборка OPUS-образа долгая (torch + конвертация модели), но слои
   кешируются: при изменении только `app.py` пересборка ~20 с.
+
+## 16. Фронтенд: ванильный — основной, React — легаси
+
+- **Основной фронтенд — `frontend-vanilla/`**: чистый JS (ES-модули) + HTML +
+  CSS, без React, jQuery, Redux, Bootstrap и CSS-in-JS. Свой мини-роутер
+  (`js/core/router.js`), DOM-хелпер (`js/core/dom.js`), общий API-слой
+  (`js/core/api.js`) и auth-store (`js/core/auth.js`). Вся статика раздаётся
+  nginx, Node-сборка не нужна.
+- **`frontend/` — легаси React**: исходники и старый образ остаются для
+  сравнения в DEV, но **на PROD не деплоятся**.
+- **PROD**: `deployment/docker-compose.remote.yml` содержит один сервис
+  `frontend` (образ `lang-helper-nginx-vanilla:latest`, контейнер
+  `lang-helper-nginx`, порт `8443`), который собирается из
+  `deployment/Dockerfile_nginx_vanilla` с конфигом
+  `deployment/nginx.container.vanilla.conf` (внутри слушает `8444`).
+  Тег `lang-helper-nginx:latest` закреплён за легаси React в DEV и на PROD
+  не деплоится.
+- **`deployment/deploy_remote.sh`** всегда собирает и отправляет именно
+  ванильный образ (`Dockerfile_nginx_vanilla`), старый `Dockerfile_nginx` не
+  используется.
+- **DEV**: основной `frontend` — тоже ванильный (`lang-helper-nginx-vanilla`,
+  `https://localhost:8443`); старый React поднимается отдельным сервисом
+  `frontend-react` (`https://localhost:8444`).
+- Ванильный образ: `deployment/Dockerfile_nginx_vanilla`, тег в DEV
+  `lang-helper-nginx-vanilla:latest`; статические файлы копируются как есть
+  (`frontend-vanilla/` → `/usr/share/nginx/html/`).

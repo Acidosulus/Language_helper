@@ -1,4 +1,5 @@
 import { h } from '../core/dom.js';
+import { apiFetch } from '../core/api.js';
 
 const searchEngines = {
   google: 'https://www.google.com/search?q=',
@@ -19,7 +20,13 @@ export function createSearchBar() {
 
   const runSearch = (engine) => {
     const query = queries[engine].trim();
-    if (query) window.open(`${searchEngines[engine]}${encodeURIComponent(query)}`, '_blank');
+    if (!query) return;
+    window.open(`${searchEngines[engine]}${encodeURIComponent(query)}`, '_blank');
+    apiFetch('/activity/search', {
+      method: 'POST',
+      body: { engine, query },
+      keepalive: true,
+    }).catch(() => {});
   };
 
   const groups = Object.keys(labels).map((key) => {

@@ -1745,6 +1745,49 @@ a:hover {
   text-align: right;
 }
 
+.activity-toolbar {
+  align-items: center;
+}
+
+.activity-filter {
+  max-width: 320px;
+  background: #2a2a2a;
+  border: 1px solid #3a3a3a;
+  color: #e6e6e6;
+}
+
+.activity-filter::placeholder {
+  color: #8f949b;
+}
+
+.activity-select {
+  width: auto;
+  background: #2a2a2a;
+  border: 1px solid #3a3a3a;
+  color: #e6e6e6;
+}
+
+.activity-status {
+  margin-left: auto;
+}
+
+.activity-chart-row {
+  grid-template-columns: minmax(140px, 280px) 1fr 60px;
+}
+
+.activity-chart-label {
+  max-width: 280px;
+}
+
+.activity-table td {
+  word-break: break-word;
+}
+
+.activity-link {
+  color: #7fb3ff;
+  word-break: break-all;
+}
+
 .reader-modal-empty {
   color: #adb5bd;
 }

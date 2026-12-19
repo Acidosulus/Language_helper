@@ -24,8 +24,12 @@
 | `deployment/.env.remote.example` | шаблон для `.env.remote` (в git) |
 | `deployment/Dockerfile_api` | образ API (FastAPI/uvicorn) |
 | `deployment/Dockerfile_bot` | образ Telegram-бота (aiogram 3, long polling) |
-| `deployment/Dockerfile_nginx` | образ фронтенда: сборка React внутри + nginx + TLS |
-| `deployment/nginx.container.conf` | конфиг nginx для контейнера (слушает 8443, проксирует `/api/` на `api:8000`) |
+| `deployment/Dockerfile_nginx_vanilla` | **основной** образ фронтенда (`lang-helper-nginx-vanilla:latest`): ванильный JS/HTML/CSS (`frontend-vanilla/`) + nginx + TLS, без Node-сборки |
+| `deployment/nginx.container.vanilla.conf` | конфиг nginx ванильного фронтенда (слушает 8444, проксирует `/api/` на `api:8000`) |
+| `deployment/Dockerfile_nginx` | легаси-образ React-фронтенда (`frontend/`), на PROD не используется |
+| `deployment/nginx.container.conf` | легаси-конфиг nginx для React-фронтенда (слушает 8443) |
+| `frontend-vanilla/` | исходники основного фронтенда: чистый JS (ES-модули) + HTML + CSS |
+| `frontend/` | легаси React-фронтенд, на PROD не деплоится |
 | `deployment/certs/` | TLS-сертификат под `192.168.0.19` (в `.gitignore`) |
 
 ## Что делает `deploy_remote.sh` (7 шагов)
@@ -33,8 +37,8 @@
 1. **Сертификат** — если `deployment/certs/server.pem` нет, генерирует его через `mkcert`
    (SAN: `192.168.0.19`, `localhost`, `127.0.0.1`, `::1`); если mkcert недоступен — self-signed через openssl.
 2. **Сборка API-образа** — `docker build -f deployment/Dockerfile_api`.
-3. **Сборка nginx-образа** — `docker build -f deployment/Dockerfile_nginx`
-   (внутри стадии `node:18` собирается React, затем кладётся в `nginx:alpine`).
+3. **Сборка nginx-образа** — `docker build -f deployment/Dockerfile_nginx_vanilla`
+   (ванильная статика `frontend-vanilla/` копируется в `nginx:alpine` как есть, без Node-сборки).
 4. **Сборка образа бота** — `docker build -f deployment/Dockerfile_bot`.
 5. **Каталоги на удалённой машине** — `mkdir -p ~/lang-helper/pgdata ~/lang-helper/pgsock`.
 6. **Передача образов** — `docker save | gzip | ssh "gunzip | docker load"`
@@ -48,7 +52,8 @@
 - **`api`** — ждёт `db` (`condition: service_healthy`), подключается к БД по имени сервиса `db:5432`.
 - **`bot`** — Telegram-бот (aiogram 3, long polling), ходит только в `api:8000`
   с заголовком `X-Bot-Token`. Наружу портов не публикует.
-- **`frontend`** — nginx с TLS, проксирует `/api/` на `api:8000`.
+- **`frontend`** — nginx с TLS, раздаёт ванильный фронтенд (`frontend-vanilla/`),
+  проксирует `/api/` на `api:8000`. React на PROD не используется.
 - Все четыре в сети `lang-helper-net`, `restart: unless-stopped`.
 
 **Порты** (нестандартные, чтобы не конфликтовать с Caddy/obsidian на 80/443/8080):
@@ -112,7 +117,7 @@ docker compose up -d              # поднять снова
 
 ## Требования к окружению
 
-- WSL с Docker и доступом в интернет (для базовых образов и npm).
+- WSL с Docker и доступом в интернет (для базовых образов). Node/npm для сборки фронтенда не нужны.
 - SSH-ключ `~/.ssh/lang_helper_key` (в WSL), работающий без пароля.
 - `mkcert.exe` на Windows (для валидного сертификата) — иначе будет self-signed.
 
@@ -350,7 +355,7 @@ TRANSLATION_TARGET_LANG=ru
 |---|---|
 | `deployment/dev_up.sh` | поднять DEV (сборка образов при необходимости, засев БД из дампа) |
 | `deployment/dev_down.sh` | остановить DEV (`--wipe` — удалить и данные) |
-| `deployment/docker-compose.dev.yml` | описание DEV-стека (db + api + bot + frontend) |
+| `deployment/docker-compose.dev.yml` | описание DEV-стека (db + api + opus-mt + bot + frontend + frontend-react) |
 | `deployment/.env.dev` | параметры DEV (порты, креды БД, токен бота) — **не в git** |
 | `deployment/.env.dev.example` | шаблон для `.env.dev` (в git) |
 
@@ -361,15 +366,16 @@ bash deployment/dev_up.sh
 ```
 
 Скрипт:
-1. Собирает образы `language-helper-api:latest`, `lang-helper-nginx:latest` и
-   `language-helper-bot:latest`, если их нет (или при `--build`).
+1. Собирает образы `language-helper-api:latest`, `lang-helper-nginx-vanilla:latest`,
+   `lang-helper-nginx:latest` (легаси React) и `language-helper-bot:latest`, если их нет (или при `--build`).
 2. Поднимает контейнер `lang-helper-dev-db` (volume `lang-helper-dev-pgdata`).
 3. Если БД пустая — заливает последний дамп из `C:\Users\Acidos\Backups\LanguageHelper`.
-4. Запускает `api`, `bot` и `frontend`.
+4. Запускает `api`, `bot`, основной ванильный `frontend` и легаси `frontend-react`.
 
 Адреса:
 
-- Frontend: **https://localhost:8443**
+- Frontend (ванильный, основной): **https://localhost:8443** (`lang-helper-dev-nginx`)
+- Frontend (React, легаси): **https://localhost:8444** (`lang-helper-dev-nginx-react`)
 - API: **http://localhost:8000/api/me**
 - БД: **localhost:5433** (user `postgres`, db `language`)
 - Бот: **@LangHelperDev_bot** (long polling, отдельный токен от PROD)
@@ -389,7 +395,8 @@ bash deployment/dev_down.sh --wipe         # остановить и удали�
 | | PROD (192.168.0.19) | DEV (локально, WSL) |
 |---|---|---|
 | БД | bind-mount `~/lang-helper/pgdata` | docker volume `lang-helper-dev-pgdata` |
-| Порты | 8001 / 8443 | 8000 / 8443 / 5433 |
+| Порты | 8001 / 8443 | 8000 / 8443 (vanilla) / 8444 (React legacy) / 5433 |
+| Фронтенд | `frontend-vanilla/` (nginx) | `frontend-vanilla/` (основной) + `frontend/` (легаси React) |
 | Запуск | `deploy_remote.sh` (сборка → SSH → compose) | `dev_up.sh` (локально) |
 | Данные | боевые | копия из дампа, можно ломать свободно |
 

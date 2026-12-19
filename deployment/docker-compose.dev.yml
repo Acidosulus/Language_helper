@@ -93,22 +93,24 @@ services:
       - lang-helper-dev-net
 
   frontend:
-    image: lang-helper-nginx:latest
+    # Main frontend: vanilla JS (listens on 8444 inside the container).
+    image: lang-helper-nginx-vanilla:latest
     container_name: lang-helper-dev-nginx
     restart: unless-stopped
     ports:
-      - "${DEV_FRONTEND_PORT}:8443"
+      - "${DEV_FRONTEND_PORT}:8444"
     depends_on:
       - api
     networks:
       - lang-helper-dev-net
 
-  frontend-vanilla:
-    image: lang-helper-nginx-vanilla:latest
-    container_name: lang-helper-dev-nginx-vanilla
+  frontend-react:
+    # Legacy React frontend, kept in DEV for comparison only.
+    image: lang-helper-nginx:latest
+    container_name: lang-helper-dev-nginx-react
     restart: unless-stopped
     ports:
-      - "${DEV_FRONTEND_VANILLA_PORT:-8444}:8444"
+      - "${DEV_FRONTEND_REACT_PORT:-8444}:8443"
     depends_on:
       - api
     networks:

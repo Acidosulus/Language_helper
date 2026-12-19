@@ -127,12 +127,12 @@ else
 fi
 
 echo "==> Starting api, bot and frontend"
-compose up -d api bot frontend frontend-vanilla
+compose up -d api bot frontend frontend-react
 
 echo
 echo "==> DEV stack is up:"
-echo "    Frontend: https://localhost:${DEV_FRONTEND_PORT}"
-echo "    Frontend (vanilla): https://localhost:${DEV_FRONTEND_VANILLA_PORT:-8444}"
+echo "    Frontend (vanilla): https://localhost:${DEV_FRONTEND_PORT}"
+echo "    Frontend (React legacy): https://localhost:${DEV_FRONTEND_REACT_PORT:-8444}"
 echo "    API:      http://localhost:${DEV_API_PORT}/api/me"
 echo "    DB:       localhost:${DEV_DB_PORT} (user ${DB_USER}, db ${DB_NAME})"
 echo "    Bot:      @${TELEGRAM_BOT_USERNAME} (long polling)"

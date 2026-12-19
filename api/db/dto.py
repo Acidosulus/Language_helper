@@ -349,6 +349,8 @@ class StructureSettingsIn(BaseModel):
     web_hover_brightness: Optional[int] = None
     translation_model: Optional[str] = None
     web_morphology_input_mode: Optional[str] = None
+    log_tile_clicks: Optional[bool] = None
+    log_search_queries: Optional[bool] = None
 
 
 class StructureDisplayOut(BaseModel):
@@ -383,6 +385,8 @@ class StructureSettingsOut(BaseModel):
     web_hover_brightness: int = 100
     translation_model: Optional[str] = None
     web_morphology_input_mode: Optional[str] = None
+    log_tile_clicks: bool = False
+    log_search_queries: bool = False
     default_model: Optional[str] = None
     default_display: str = "emoji"
     models: list[str] = Field(default_factory=list)
@@ -457,3 +461,15 @@ class MorphologyCheckOut(BaseModel):
     percent: int
     grade: int
     feedback: Optional[str] = None
+
+
+# ----- Журналы активности (плитки и поиск) -----
+class TileClickLogIn(BaseModel):
+    tile_id: Optional[int] = None
+    tile_name: Optional[str] = None
+    url: str
+
+
+class SearchQueryLogIn(BaseModel):
+    engine: str
+    query: str

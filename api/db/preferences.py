@@ -38,6 +38,9 @@ class StructurePreferences:
     translation_model: Optional[str] = None
     # boundary | fields — способ ввода морфем в тренировке.
     web_morphology_input_mode: Optional[str] = None
+    # Журналирование переходов по плиткам и поисковых запросов.
+    log_tile_clicks: bool = False
+    log_search_queries: bool = False
 
 
 async def get_preferences(
@@ -67,6 +70,8 @@ async def get_preferences(
             web_click_tts=False,
             web_popup_word_tts=False,
             web_study_words_after_paragraph=False,
+            log_tile_clicks=False,
+            log_search_queries=False,
         )
     return StructurePreferences(
         model=row.structure_model,
@@ -93,6 +98,8 @@ async def get_preferences(
         web_hover_brightness=int(row.web_hover_brightness),
         translation_model=row.translation_model,
         web_morphology_input_mode=row.web_morphology_input_mode,
+        log_tile_clicks=bool(row.log_tile_clicks),
+        log_search_queries=bool(row.log_search_queries),
     )
 
 
@@ -122,6 +129,8 @@ async def save_preferences(
     web_hover_brightness: int = 100,
     translation_model: Optional[str] = None,
     web_morphology_input_mode: Optional[str] = None,
+    log_tile_clicks: bool = False,
+    log_search_queries: bool = False,
 ) -> StructurePreferences:
     stmt = insert(models.UserPreference).values(
         user_id=user_id,
@@ -147,6 +156,8 @@ async def save_preferences(
         web_hover_brightness=web_hover_brightness,
         translation_model=translation_model,
         web_morphology_input_mode=web_morphology_input_mode,
+        log_tile_clicks=log_tile_clicks,
+        log_search_queries=log_search_queries,
     )
     await db.execute(
         stmt.on_conflict_do_update(
@@ -178,6 +189,8 @@ async def save_preferences(
                 "web_morphology_input_mode": (
                     stmt.excluded.web_morphology_input_mode
                 ),
+                "log_tile_clicks": stmt.excluded.log_tile_clicks,
+                "log_search_queries": stmt.excluded.log_search_queries,
                 "updated_at": func.now(),
             },
         )
@@ -205,4 +218,6 @@ async def save_preferences(
         web_hover_brightness=web_hover_brightness,
         translation_model=translation_model,
         web_morphology_input_mode=web_morphology_input_mode,
+        log_tile_clicks=log_tile_clicks,
+        log_search_queries=log_search_queries,
     )

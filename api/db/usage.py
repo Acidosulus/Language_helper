@@ -272,6 +272,16 @@ _STORAGE_QUERIES: list[tuple[str, list[str]]] = [
         ["SELECT COALESCE(SUM(pg_column_size(t)),0), COUNT(*) "
          "FROM user_usage_log t WHERE t.user_id = :uid"],
     ),
+    (
+        "Лог переходов",
+        ["SELECT COALESCE(SUM(pg_column_size(t)),0), COUNT(*) "
+         "FROM tile_click_log t WHERE t.user_id = :uid"],
+    ),
+    (
+        "Лог поисковых запросов",
+        ["SELECT COALESCE(SUM(pg_column_size(t)),0), COUNT(*) "
+         "FROM search_query_log t WHERE t.user_id = :uid"],
+    ),
 ]
 
 

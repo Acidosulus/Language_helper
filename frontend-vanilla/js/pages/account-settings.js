@@ -3,6 +3,7 @@ import { apiFetch } from '../core/api.js';
 import { getUser } from '../core/auth.js';
 import { createUsageStats } from '../components/usage-stats.js';
 import { createStorageStats } from '../components/storage-stats.js';
+import { createClickLog, createSearchLog } from '../components/activity-log.js';
 import { renderSettingsTab } from './account-settings-view.js';
 
 const POLL_INTERVAL_MS = 3000;
@@ -17,6 +18,7 @@ export function renderAccountSettingsPage(root) {
     webDisplay: 'off', webAnalysis: 'off', webChunks: false, webClickSelect: false,
     webReadingSparkles: false, webReadingHover: false, webClickUnderline: false, webClickTts: false,
     webPopupWordTts: false, webStudyWordsAfterParagraph: false, morphologyInputMode: 'boundary',
+    logTileClicks: false, logSearchQueries: false,
     sparkleCount: 2, sparkleInterval: 5, sparkleDuration: 1.6, sparkleBrightness: 100,
     hoverDuration: 0.45, hoverBrightness: 100,
     structureSaving: false, structureError: '', structureSaved: false, previewStructure: null,
@@ -46,6 +48,8 @@ export function renderAccountSettingsPage(root) {
     state.webPopupWordTts = !!data.web_popup_word_tts;
     state.webStudyWordsAfterParagraph = !!data.web_study_words_after_paragraph;
     state.morphologyInputMode = data.web_morphology_input_mode || 'boundary';
+    state.logTileClicks = !!data.log_tile_clicks;
+    state.logSearchQueries = !!data.log_search_queries;
     state.sparkleCount = data.web_sparkle_count ?? 2;
     state.sparkleInterval = data.web_sparkle_interval ?? 5;
     state.sparkleDuration = data.web_sparkle_duration ?? 1.6;
@@ -129,6 +133,8 @@ export function renderAccountSettingsPage(root) {
           web_popup_word_tts: state.webPopupWordTts,
           web_study_words_after_paragraph: state.webStudyWordsAfterParagraph,
           web_morphology_input_mode: state.morphologyInputMode,
+          log_tile_clicks: state.logTileClicks,
+          log_search_queries: state.logSearchQueries,
           web_sparkle_count: Number(state.sparkleCount),
           web_sparkle_interval: Number(state.sparkleInterval),
           web_sparkle_duration: Number(state.sparkleDuration),
@@ -206,13 +212,16 @@ export function renderAccountSettingsPage(root) {
 
     const contentHost = h('div');
     if (state.tab === 'settings') renderSettingsTab(contentHost, state, actions, user);
+    else if (state.tab === 'clicks') contentHost.appendChild(createClickLog());
+    else if (state.tab === 'searchlog') contentHost.appendChild(createSearchLog());
     else if (state.tab === 'usage') contentHost.appendChild(createUsageStats());
     else contentHost.appendChild(createStorageStats());
 
     mount(host,
       h('h2', null, 'Настройки аккаунта'),
       h('div', { className: 'settings-tabs' },
-        tabBtn('settings', 'Настройки'), tabBtn('usage', 'Статистика'), tabBtn('storage', 'Хранилище'),
+        tabBtn('settings', 'Настройки'), tabBtn('clicks', 'Лог переходов'),
+        tabBtn('searchlog', 'Лог запросов'), tabBtn('usage', 'Статистика'), tabBtn('storage', 'Хранилище'),
       ),
       state.error ? h('div', { className: 'error' }, state.error) : null,
       contentHost,
