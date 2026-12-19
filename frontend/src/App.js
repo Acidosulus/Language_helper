@@ -153,8 +153,13 @@ function App() {
             <div className="nav-links">
               {user ? (
                 <>
-                  <span>{user.username}!</span>
-                  <Link to="/settings" className="nav-link">Настройки</Link>
+                  <Link
+                    to="/settings"
+                    className="nav-link"
+                    title="Настройки"
+                  >
+                    {user.username}
+                  </Link>
                   <button onClick={logout} className="nav-button">Logout</button>
                 </>
               ) : (

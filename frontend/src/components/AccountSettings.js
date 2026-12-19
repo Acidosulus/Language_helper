@@ -65,7 +65,8 @@ function AccountSettings() {
   const [webAnalysis, setWebAnalysis] = useState('off');
   const [webChunks, setWebChunks] = useState(false);
   const [webClickSelect, setWebClickSelect] = useState(false);
-  const [webReadingEffects, setWebReadingEffects] = useState(false);
+  const [webReadingSparkles, setWebReadingSparkles] = useState(false);
+  const [webReadingHover, setWebReadingHover] = useState(false);
   const [webClickUnderline, setWebClickUnderline] = useState(false);
   const [webClickTts, setWebClickTts] = useState(false);
   const [webPopupWordTts, setWebPopupWordTts] = useState(false);
@@ -122,7 +123,8 @@ function AccountSettings() {
       setWebAnalysis(data.web_analysis || 'off');
       setWebChunks(!!data.web_chunks);
       setWebClickSelect(!!data.web_click_select);
-      setWebReadingEffects(!!data.web_reading_effects);
+      setWebReadingSparkles(!!data.web_reading_sparkles);
+      setWebReadingHover(!!data.web_reading_hover);
       setWebClickUnderline(!!data.web_click_underline);
       setWebClickTts(!!data.web_click_tts);
       setWebPopupWordTts(!!data.web_popup_word_tts);
@@ -191,7 +193,8 @@ function AccountSettings() {
           web_analysis: webAnalysis,
           web_chunks: webChunks,
           web_click_select: webClickSelect,
-          web_reading_effects: webReadingEffects,
+          web_reading_sparkles: webReadingSparkles,
+          web_reading_hover: webReadingHover,
           web_click_underline: webClickUnderline,
           web_click_tts: webClickTts,
           web_popup_word_tts: webPopupWordTts,
@@ -220,7 +223,8 @@ function AccountSettings() {
       setWebAnalysis(data.web_analysis || webAnalysis);
       setWebChunks(!!data.web_chunks);
       setWebClickSelect(!!data.web_click_select);
-      setWebReadingEffects(!!data.web_reading_effects);
+      setWebReadingSparkles(!!data.web_reading_sparkles);
+      setWebReadingHover(!!data.web_reading_hover);
       setWebClickUnderline(!!data.web_click_underline);
       setWebClickTts(!!data.web_click_tts);
       setWebPopupWordTts(!!data.web_popup_word_tts);
@@ -585,13 +589,24 @@ function AccountSettings() {
               <label className="settings-checkbox">
                 <input
                   type="checkbox"
-                  checked={webReadingEffects}
+                  checked={webReadingSparkles}
                   onChange={(e) => {
-                    setWebReadingEffects(e.target.checked);
+                    setWebReadingSparkles(e.target.checked);
                     setStructureSaved(false);
                   }}
                 />
-                Эффекты чтения (искры на словах и подсветка при наведении)
+                Искры на словах (периодическое вспыхивание)
+              </label>
+              <label className="settings-checkbox">
+                <input
+                  type="checkbox"
+                  checked={webReadingHover}
+                  onChange={(e) => {
+                    setWebReadingHover(e.target.checked);
+                    setStructureSaved(false);
+                  }}
+                />
+                Подсветка слов при наведении курсора
               </label>
               <label className="settings-checkbox">
                 <input
@@ -637,7 +652,7 @@ function AccountSettings() {
                 />
                 Показывать слова на изучении после абзаца (перевод и транскрипция)
               </label>
-              <div className={`settings-effects${webReadingEffects ? '' : ' settings-effects-muted'}`}>
+              <div className={`settings-effects${webReadingSparkles ? '' : ' settings-effects-muted'}`}>
                 <p className="settings-row">
                   <span className="settings-label">Слов за вспышку</span>
                   <input
@@ -698,6 +713,8 @@ function AccountSettings() {
                   />
                   <span className="settings-value">{sparkleBrightness}%</span>
                 </p>
+              </div>
+              <div className={`settings-effects${webReadingHover ? '' : ' settings-effects-muted'}`}>
                 <p className="settings-row">
                   <span className="settings-label">Плавность подсветки</span>
                   <input

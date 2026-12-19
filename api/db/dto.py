@@ -71,7 +71,8 @@ class BookStructuresOut(BaseModel):
     analysis: str = "off"
     chunks: bool = False
     click_select: bool = False
-    reading_effects: bool = False
+    reading_sparkles: bool = False
+    reading_hover: bool = False
     click_underline: bool = False
     click_tts: bool = False
     popup_word_tts: bool = False
@@ -334,7 +335,8 @@ class StructureSettingsIn(BaseModel):
     web_analysis: Optional[str] = None
     web_chunks: Optional[bool] = None
     web_click_select: Optional[bool] = None
-    web_reading_effects: Optional[bool] = None
+    web_reading_sparkles: Optional[bool] = None
+    web_reading_hover: Optional[bool] = None
     web_click_underline: Optional[bool] = None
     web_click_tts: Optional[bool] = None
     web_popup_word_tts: Optional[bool] = None
@@ -367,7 +369,8 @@ class StructureSettingsOut(BaseModel):
     web_analysis: Optional[str] = None
     web_chunks: bool = False
     web_click_select: bool = False
-    web_reading_effects: bool = False
+    web_reading_sparkles: bool = False
+    web_reading_hover: bool = False
     web_click_underline: bool = False
     web_click_tts: bool = False
     web_popup_word_tts: bool = False

@@ -52,7 +52,8 @@ function BookReader() {
   const [structureAnalysis, setStructureAnalysis] = useState('off');
   const [structureChunks, setStructureChunks] = useState(false);
   const [clickSelect, setClickSelect] = useState(false);
-  const [readingEffects, setReadingEffects] = useState(false);
+  const [readingSparkles, setReadingSparkles] = useState(false);
+  const [readingHover, setReadingHover] = useState(false);
   const [clickUnderline, setClickUnderline] = useState(false);
   const [clickTts, setClickTts] = useState(false);
   const [popupWordTts, setPopupWordTts] = useState(false);
@@ -214,8 +215,15 @@ function BookReader() {
           if (typeof data.click_select === 'boolean') {
             setClickSelect(data.click_select);
           }
-          if (typeof data.reading_effects === 'boolean') {
-            setReadingEffects(data.reading_effects);
+          if (typeof data.reading_sparkles === 'boolean') {
+            setReadingSparkles(data.reading_sparkles);
+          } else if (typeof data.reading_effects === 'boolean') {
+            setReadingSparkles(data.reading_effects);
+          }
+          if (typeof data.reading_hover === 'boolean') {
+            setReadingHover(data.reading_hover);
+          } else if (typeof data.reading_effects === 'boolean') {
+            setReadingHover(data.reading_effects);
           }
           if (typeof data.click_underline === 'boolean') {
             setClickUnderline(data.click_underline);
@@ -271,10 +279,10 @@ function BookReader() {
   }, [sparkleBrightness, sparkleDuration, hoverBrightness, hoverDuration]);
 
   // Occasional sparkle on random words (disabled for reduced motion)
-  // and only when reading effects are enabled in settings. Words are
+  // and only when sparkles are enabled in settings. Words are
   // staggered within the interval so they never flash all at once.
   useEffect(() => {
-    if (!readingEffects) return undefined;
+    if (!readingSparkles) return undefined;
     if (typeof window === 'undefined' || !paragraphs.length) return undefined;
     const reduceMotion =
       window.matchMedia &&
@@ -322,7 +330,7 @@ function BookReader() {
       timeouts.forEach((id) => window.clearTimeout(id));
       timeouts.clear();
     };
-  }, [paragraphs, readingEffects, sparkleCount, sparkleInterval, sparkleDuration]);
+  }, [paragraphs, readingSparkles, sparkleCount, sparkleInterval, sparkleDuration]);
 
   const openTranslation = async (sentence) => {
     const id = sentence.id_sentence;
@@ -1075,7 +1083,11 @@ function BookReader() {
         <div className="text-muted mb-2">Loading paragraphs...</div>
       )}
 
-      <div className={`reading-area${readingEffects ? ' reading-effects' : ''}`}>
+      <div
+        className={`reading-area${
+          readingSparkles ? ' reading-sparkles' : ''
+        }${readingHover ? ' reading-hover' : ''}`}
+      >
         {paragraphs.map((p) => {
           const paragraphStudyWords = studyWordsAfterParagraph
             ? getStudyWordsForParagraph(p)
@@ -1110,7 +1122,7 @@ function BookReader() {
                             display={structureDisplay}
                             chunks={structureChunks}
                             view="inline"
-                            sparkleWords={readingEffects}
+                            sparkleWords={readingSparkles || readingHover}
                           />
                         ) : (
                           renderSentence(s.sentence, `${p.id_paragraph}-${idx}-`)

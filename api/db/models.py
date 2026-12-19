@@ -392,7 +392,10 @@ class UserPreference(Base):
     web_click_select: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
     )
-    web_reading_effects: Mapped[bool] = mapped_column(
+    web_reading_sparkles: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
+    web_reading_hover: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
     )
     web_click_underline: Mapped[bool] = mapped_column(

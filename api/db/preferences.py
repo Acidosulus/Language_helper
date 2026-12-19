@@ -21,7 +21,8 @@ class StructurePreferences:
     web_analysis: Optional[str] = None
     web_chunks: bool = False
     web_click_select: bool = False
-    web_reading_effects: bool = False
+    web_reading_sparkles: bool = False
+    web_reading_hover: bool = False
     web_click_underline: bool = False
     web_click_tts: bool = False
     web_popup_word_tts: bool = False
@@ -58,7 +59,8 @@ async def get_preferences(
             web_analysis=None,
             web_chunks=False,
             web_click_select=False,
-            web_reading_effects=False,
+            web_reading_sparkles=False,
+            web_reading_hover=False,
             web_click_underline=False,
             translation_model=None,
             web_morphology_input_mode=None,
@@ -75,7 +77,8 @@ async def get_preferences(
         web_analysis=row.web_structure_analysis,
         web_chunks=bool(row.web_structure_chunks),
         web_click_select=bool(row.web_click_select),
-        web_reading_effects=bool(row.web_reading_effects),
+        web_reading_sparkles=bool(row.web_reading_sparkles),
+        web_reading_hover=bool(row.web_reading_hover),
         web_click_underline=bool(row.web_click_underline),
         web_click_tts=bool(row.web_click_tts),
         web_popup_word_tts=bool(row.web_popup_word_tts),
@@ -105,7 +108,8 @@ async def save_preferences(
     web_analysis: Optional[str] = None,
     web_chunks: bool = False,
     web_click_select: bool = False,
-    web_reading_effects: bool = False,
+    web_reading_sparkles: bool = False,
+    web_reading_hover: bool = False,
     web_click_underline: bool = False,
     web_click_tts: bool = False,
     web_popup_word_tts: bool = False,
@@ -129,7 +133,8 @@ async def save_preferences(
         web_structure_analysis=web_analysis,
         web_structure_chunks=web_chunks,
         web_click_select=web_click_select,
-        web_reading_effects=web_reading_effects,
+        web_reading_sparkles=web_reading_sparkles,
+        web_reading_hover=web_reading_hover,
         web_click_underline=web_click_underline,
         web_click_tts=web_click_tts,
         web_popup_word_tts=web_popup_word_tts,
@@ -155,7 +160,8 @@ async def save_preferences(
                 "web_structure_analysis": stmt.excluded.web_structure_analysis,
                 "web_structure_chunks": stmt.excluded.web_structure_chunks,
                 "web_click_select": stmt.excluded.web_click_select,
-                "web_reading_effects": stmt.excluded.web_reading_effects,
+                "web_reading_sparkles": stmt.excluded.web_reading_sparkles,
+                "web_reading_hover": stmt.excluded.web_reading_hover,
                 "web_click_underline": stmt.excluded.web_click_underline,
                 "web_click_tts": stmt.excluded.web_click_tts,
                 "web_popup_word_tts": stmt.excluded.web_popup_word_tts,
@@ -185,7 +191,8 @@ async def save_preferences(
         web_analysis=web_analysis,
         web_chunks=web_chunks,
         web_click_select=web_click_select,
-        web_reading_effects=web_reading_effects,
+        web_reading_sparkles=web_reading_sparkles,
+        web_reading_hover=web_reading_hover,
         web_click_underline=web_click_underline,
         web_click_tts=web_click_tts,
         web_popup_word_tts=web_popup_word_tts,

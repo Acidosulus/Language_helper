@@ -1285,21 +1285,21 @@ a:hover {
   }
 }
 
-/* Hover glow for words (only when reading effects are enabled). */
-.reading-area.reading-effects .reading-word {
+/* Hover glow for words (only when hover highlight is enabled). */
+.reading-area.reading-hover .reading-word {
   transition: color var(--hover-duration, 0.45s) ease,
     text-shadow var(--hover-duration, 0.45s) ease;
 }
 
-.reading-area.reading-effects .reading-word:hover {
+.reading-area.reading-hover .reading-word:hover {
   color: #cfe6ff;
   text-shadow: 0 0 6px rgba(111, 183, 255, var(--hover-a1, 0.55)),
     0 0 12px rgba(126, 231, 135, var(--hover-a2, 0.35));
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .reading-area.reading-effects .reading-word,
-  .reading-area.reading-effects .reading-word:hover {
+  .reading-area.reading-hover .reading-word,
+  .reading-area.reading-hover .reading-word:hover {
     transition: none;
     text-shadow: none;
   }

@@ -1554,7 +1554,8 @@ async def get_structure_settings(
         web_analysis=_resolve_web_analysis(prefs.web_analysis),
         web_chunks=prefs.web_chunks,
         web_click_select=prefs.web_click_select,
-        web_reading_effects=prefs.web_reading_effects,
+        web_reading_sparkles=prefs.web_reading_sparkles,
+        web_reading_hover=prefs.web_reading_hover,
         web_click_underline=prefs.web_click_underline,
         web_click_tts=prefs.web_click_tts,
         web_popup_word_tts=prefs.web_popup_word_tts,
@@ -1659,10 +1660,15 @@ async def update_structure_settings(
             if payload.web_click_select is not None
             else current.web_click_select
         ),
-        web_reading_effects=(
-            payload.web_reading_effects
-            if payload.web_reading_effects is not None
-            else current.web_reading_effects
+        web_reading_sparkles=(
+            payload.web_reading_sparkles
+            if payload.web_reading_sparkles is not None
+            else current.web_reading_sparkles
+        ),
+        web_reading_hover=(
+            payload.web_reading_hover
+            if payload.web_reading_hover is not None
+            else current.web_reading_hover
         ),
         web_click_underline=(
             payload.web_click_underline
@@ -2098,7 +2104,8 @@ async def book_paragraph_structures(
         analysis=analysis,
         chunks=prefs.web_chunks,
         click_select=prefs.web_click_select,
-        reading_effects=prefs.web_reading_effects,
+        reading_sparkles=prefs.web_reading_sparkles,
+        reading_hover=prefs.web_reading_hover,
         click_underline=prefs.web_click_underline,
         click_tts=prefs.web_click_tts,
         popup_word_tts=prefs.web_popup_word_tts,
