@@ -10,6 +10,7 @@ import { renderSyllableDetailPage } from './pages/syllable-detail.js';
 import { renderSyllableFormPage } from './pages/syllable-form.js';
 import { renderLearnSyllablesPage } from './pages/learn-syllables.js';
 import { renderBooksListPage } from './pages/books-list.js';
+import { renderFilesPage } from './pages/files.js';
 import { renderBookImportPage } from './pages/book-import.js';
 import { renderBookDetailsPage } from './pages/book-details.js';
 import { renderBookReaderPage } from './pages/book-reader.js';
@@ -28,6 +29,7 @@ function buildNavbar() {
         h('a', { href: '/phrases', className: 'nav-link' }, 'Phrases'),
         h('a', { href: '/syllables', className: 'nav-link' }, 'Words'),
         h('a', { href: '/books', className: 'nav-link' }, 'Books'),
+        h('a', { href: '/files', className: 'nav-link' }, 'Files'),
         h('a', { href: '/training', className: 'nav-link' }, 'Тренировки'),
       )
     : null;
@@ -89,6 +91,7 @@ export async function startApp() {
     { path: '/books/add', render: renderBookImportPage, guard: requireAuth },
     { path: '/books/:id_book/read', render: renderBookReaderPage, guard: requireAuth },
     { path: '/books/:id_book', render: renderBookDetailsPage, guard: requireAuth },
+    { path: '/files', render: renderFilesPage, guard: requireAuth },
     { path: '/settings', render: renderAccountSettingsPage, guard: requireAuth },
     { path: '/training', render: renderTrainingHomePage, guard: requireAuth },
     { path: '/training/morphology', render: renderMorphologyTrainingPage, guard: requireAuth },

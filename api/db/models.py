@@ -11,6 +11,7 @@ from sqlalchemy import (
     LargeBinary,
     DateTime,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship, Mapped, mapped_column
@@ -598,4 +599,44 @@ class SearchQueryLog(Base):
         return (
             f"<SearchQueryLog(id={self.id}, user_id={self.user_id}, "
             f"engine={self.engine!r}, query={self.query!r})>"
+        )
+
+
+class UserFile(Base):
+    """Файл или папка пользователя; содержимое файлов хранится в БД."""
+
+    __tablename__ = "user_files"
+    __table_args__ = (
+        Index(
+            "ix_user_files_user_parent",
+            "user_id",
+            "parent_id",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        BigInteger, primary_key=True, autoincrement=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False
+    )
+    parent_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("user_files.id", ondelete="CASCADE"), nullable=True
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    is_folder: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    content: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True)
+    size: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    mime_type: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, server_default=func.now(), nullable=False
+    )
+
+    def __repr__(self):
+        return (
+            f"<UserFile(id={self.id}, user_id={self.user_id}, "
+            f"parent_id={self.parent_id}, name={self.name!r}, "
+            f"is_folder={self.is_folder})>"
         )

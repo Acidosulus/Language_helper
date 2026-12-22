@@ -473,3 +473,25 @@ class TileClickLogIn(BaseModel):
 class SearchQueryLogIn(BaseModel):
     engine: str
     query: str
+
+
+# ----- Пользовательские файлы и папки -----
+class FileFolderIn(BaseModel):
+    name: str
+    parent_id: Optional[int] = None
+
+
+class UserFileItemOut(BaseModel):
+    id: int
+    name: str
+    is_folder: bool
+    parent_id: Optional[int] = None
+    size: Optional[int] = None
+    mime_type: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
+class UserFilesOut(BaseModel):
+    folder_id: Optional[int] = None
+    breadcrumbs: list[UserFileItemOut] = Field(default_factory=list)
+    items: list[UserFileItemOut] = Field(default_factory=list)

@@ -18,11 +18,13 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.exc import OperationalError, DBAPIError
 
 from db import syllables, books, phrases, models, dto, pages, telegram, users
+from db import files as user_files
 from db import activity as activity_log
 from db import preferences as user_preferences
 from db import translations as sentence_cache
 from db import usage as usage_log
 from pydantic import BaseModel
+from urllib.parse import quote
 from io import BytesIO
 import gtts
 import httpx
@@ -2822,6 +2824,152 @@ async def telegram_text_to_speech(
         return StreamingResponse(buf, media_type="audio/mpeg")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"TTS error: {e}")
+
+
+MAX_USER_FILE_SIZE = 20 * 1024 * 1024
+
+
+@app.get("/api/files", response_model=dto.UserFilesOut)
+async def list_user_files_endpoint(
+    request: Request,
+    folder_id: Optional[int] = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """Список файлов и папок в указанной папке (или в корне)."""
+    user_name = request.session.get("user")
+    if not user_name:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+    result = await user_files.list_items(db, user_name, folder_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Folder not found")
+    return result
+
+
+@app.post("/api/files/folders", response_model=dto.UserFileItemOut)
+async def create_user_folder_endpoint(
+    request: Request,
+    payload: dto.FileFolderIn,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Создаёт папку в корне или в указанной папке."""
+    user_name = request.session.get("user")
+    if not user_name:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+    try:
+        return await user_files.create_folder(
+            db, user_name, payload.name, payload.parent_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/files/upload", response_model=list[dto.UserFileItemOut])
+async def upload_user_files_endpoint(
+    request: Request,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Загружает один или несколько файлов в текущую папку."""
+    user_name = request.session.get("user")
+    if not user_name:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+    form = await request.form()
+    raw_folder = form.get("folder_id")
+    folder_id = None
+    if raw_folder not in (None, ""):
+        try:
+            folder_id = int(str(raw_folder))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=400, detail="Invalid folder_id"
+            ) from exc
+
+    uploads = list(form.getlist("files")) + list(form.getlist("file"))
+    if not uploads:
+        raise HTTPException(status_code=400, detail="No files provided")
+
+    prepared = []
+    for upload in uploads:
+        if upload is None or not hasattr(upload, "read"):
+            continue
+        filename = getattr(upload, "filename", None) or "file"
+        content = await upload.read()
+        if len(content) > MAX_USER_FILE_SIZE:
+            max_mb = MAX_USER_FILE_SIZE // (1024 * 1024)
+            raise HTTPException(
+                status_code=413,
+                detail=f"File is too large (max {max_mb} MB)",
+            )
+        prepared.append(
+            (
+                filename,
+                content,
+                getattr(upload, "content_type", None),
+            )
+        )
+    if not prepared:
+        raise HTTPException(status_code=400, detail="No files provided")
+
+    created = []
+    try:
+        for filename, content, content_type in prepared:
+            created.append(
+                await user_files.save_file(
+                    db,
+                    user_name,
+                    folder_id,
+                    filename,
+                    content,
+                    content_type,
+                )
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return created
+
+
+@app.get("/api/files/{file_id}/download")
+async def download_user_file_endpoint(
+    request: Request,
+    file_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    """Скачивает файл текущего пользователя."""
+    user_name = request.session.get("user")
+    if not user_name:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+    result = await user_files.get_file_for_download(db, user_name, file_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="File not found")
+    name, content, mime_type = result
+    fallback = (
+        name.encode("ascii", "ignore").decode().replace('"', "")
+        or "download"
+    )
+    disposition = (
+        f'attachment; filename="{fallback}"; '
+        f"filename*=UTF-8''{quote(name)}"
+    )
+    return Response(
+        content=content,
+        media_type=mime_type,
+        headers={"Content-Disposition": disposition},
+    )
+
+
+@app.delete("/api/files/{file_id}")
+async def delete_user_file_endpoint(
+    request: Request,
+    file_id: int,
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Удаляет файл или папку (вместе со всем содержимым)."""
+    user_name = request.session.get("user")
+    if not user_name:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+    deleted = await user_files.delete_item(db, user_name, file_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Item not found")
+    return {"status": "ok"}
 
 
 if __name__ == "__main__":

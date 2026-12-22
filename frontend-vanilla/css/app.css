@@ -2072,3 +2072,58 @@ a:hover {
 .training-user-row.selected td {
   background-color: rgba(76, 175, 80, 0.22) !important;
 }
+
+/* Files page */
+.file-breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 1rem;
+}
+
+.file-breadcrumbs a {
+  color: #64b5f6;
+  text-decoration: none;
+}
+
+.file-breadcrumbs a:hover {
+  text-decoration: underline;
+}
+
+.file-breadcrumbs .sep {
+  color: #777;
+}
+
+.file-dropzone {
+  border: 2px dashed #555;
+  border-radius: 0.5rem;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  text-align: center;
+  color: #9e9e9e;
+  cursor: pointer;
+  transition: border-color 0.15s ease-in-out, background-color 0.15s ease-in-out;
+}
+
+.file-dropzone:hover {
+  border-color: #64b5f6;
+  color: #e3f2fd;
+}
+
+.file-dropzone.drag-active {
+  border-color: #64b5f6;
+  background-color: rgba(100, 181, 246, 0.12);
+  color: #e3f2fd;
+}
+
+.file-name-link {
+  color: #f0f0f0;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.file-name-link:hover {
+  color: #90caf9;
+  text-decoration: underline;
+}
