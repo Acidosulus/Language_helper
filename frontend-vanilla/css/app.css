@@ -1481,6 +1481,18 @@ a:hover {
   font-weight: 600;
 }
 
+.study-words-after-item .study-word-link {
+  color: #fff3cd;
+  font-weight: 600;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.study-words-after-item .study-word-link:hover {
+  color: #ffe08a;
+}
+
 .study-words-after-item .study-word-transcription {
   color: #9ecbff;
 }
@@ -1561,6 +1573,36 @@ a:hover {
 
 .reader-modal-structure {
   margin-bottom: 0.75rem;
+}
+
+.reader-modal-syllable-transcription {
+  color: #9ecbff;
+  margin-bottom: 0.5rem;
+}
+
+.reader-modal-syllable-translations {
+  white-space: pre-line;
+  line-height: 1.5;
+}
+
+.reader-modal-syllable-examples {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.reader-modal-syllable-examples-title {
+  color: #adb5bd;
+  font-size: 0.85em;
+  margin-bottom: 0.35rem;
+}
+
+.reader-modal-syllable-example {
+  margin-bottom: 0.5rem;
+}
+
+.reader-modal-syllable-example-translate {
+  color: #adb5bd;
 }
 
 .reader-modal-analysis {

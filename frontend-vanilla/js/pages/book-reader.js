@@ -19,6 +19,7 @@ export async function renderBookReaderPage(root, params) {
     fontSize: (() => { const v = parseFloat(localStorage.getItem('readerFontSize')); return Number.isFinite(v) ? v : 1; })(),
     structures: {}, structuresLoading: false, popup: null,
     translations: {}, phraseTranslations: {}, phraseLoading: {},
+    syllables: {},
   };
 
   const container = h('div', { className: 'container mt-4', style: { maxWidth: '100%' } });
@@ -192,7 +193,9 @@ export async function renderBookReaderPage(root, params) {
       const list = await res.json();
       const map = {};
       (list || []).forEach((it) => {
-        if (it && it.word) map[String(it.word).toLowerCase()] = { word: it.word, transcription: it.transcription, translations: it.translations };
+        if (it && it.word) map[String(it.word).toLowerCase()] = {
+          syllable_id: it.syllable_id, word: it.word, transcription: it.transcription, translations: it.translations,
+        };
       });
       state.studyMap = map;
       renderPage();
@@ -359,9 +362,93 @@ export async function renderBookReaderPage(root, params) {
 
   function closePopup() { state.popup = null; renderPopup(); }
 
+  const firstTranslationLine = (translations) => {
+    const text = String(translations || '').trim();
+    if (!text) return '';
+    return (text.split(/\r?\n/)[0] || '').trim();
+  };
+
+  async function openSyllablePopup(wordInfo) {
+    const id = wordInfo && wordInfo.syllable_id;
+    if (id == null) return;
+    const cached = state.syllables[id];
+    state.popup = {
+      type: 'syllable', syllableId: id, word: wordInfo.word,
+      transcription: wordInfo.transcription, translations: wordInfo.translations,
+      loading: !cached, data: cached || null, error: null,
+    };
+    renderPopup();
+    if (cached) return;
+    try {
+      const res = await apiFetch(`/syllable?syllable_id=${encodeURIComponent(id)}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      state.syllables = { ...state.syllables, [id]: data };
+      if (state.popup && state.popup.type === 'syllable' && state.popup.syllableId === id) {
+        state.popup = { ...state.popup, loading: false, data, error: null };
+      }
+    } catch (e) {
+      console.error('syllable load failed', e);
+      if (state.popup && state.popup.type === 'syllable' && state.popup.syllableId === id) {
+        state.popup = { ...state.popup, loading: false, error: 'Не удалось загрузить слово.' };
+      }
+    }
+    renderPopup();
+  }
+
+  function renderSyllablePopup(popup) {
+    const data = popup.data || {};
+    const word = data.word || popup.word || '';
+    const transcription = data.transcription || popup.transcription || '';
+    const translations = data.translations ?? popup.translations ?? '';
+    const paragraphs = Array.isArray(data.paragraphs) ? data.paragraphs : [];
+    const translationLines = String(translations || '').split(/\r?\n/).filter((line) => line.trim());
+
+    const body = popup.loading
+      ? h('div', { className: 'reader-modal-empty' }, 'Загружаем…')
+      : popup.error
+        ? h('div', { className: 'alert alert-danger py-1 mb-0' }, popup.error)
+        : fragment(
+          transcription ? h('div', { className: 'reader-modal-syllable-transcription' }, `[${transcription}]`) : null,
+          translationLines.length
+            ? h('div', { className: 'reader-modal-syllable-translations' }, translationLines.map((line) => h('p', { className: 'mb-1' }, line)))
+            : null,
+          paragraphs.length ? h('div', { className: 'reader-modal-syllable-examples' },
+            h('div', { className: 'reader-modal-syllable-examples-title' }, 'Примеры'),
+            paragraphs.map((item) => h('div', { className: 'reader-modal-syllable-example' },
+              h('p', { className: 'mb-1' }, item.example || ''),
+              item.translate ? h('p', { className: 'mb-1 reader-modal-syllable-example-translate' }, item.translate) : null,
+            )),
+          ) : null,
+        );
+
+    mount(popupHost,
+      h('div', { className: 'reader-modal-backdrop', onclick: closePopup },
+        h('div', { className: 'reader-modal', style: { fontSize: `${state.fontSize}rem` }, onclick: closePopup },
+          h('div', { className: 'reader-modal-head' },
+            h('strong', null, word || 'Слово'),
+            h('div', { className: 'reader-modal-actions' },
+              h('a', {
+                href: `/syllables/${encodeURIComponent(popup.syllableId)}`,
+                className: 'btn btn-sm btn-outline-light reader-modal-close',
+                title: 'Открыть страницу слова',
+              }, '↗'),
+              h('button', {
+                type: 'button', className: 'btn btn-sm btn-outline-light reader-modal-close', 'aria-label': 'Закрыть',
+                onclick: (event) => { event.stopPropagation(); closePopup(); },
+              }, '✖'),
+            ),
+          ),
+          body,
+        ),
+      ),
+    );
+  }
+
   function renderPopup() {
     const popup = state.popup;
     if (!popup) { mount(popupHost); return; }
+    if (popup.type === 'syllable') { renderSyllablePopup(popup); return; }
     const popupStructure = state.structures[popup.sentenceId] || popup.structure || null;
     const popupDecorate = Boolean(popupStructure) && (state.structureDisplay !== 'off' || state.structureChunks);
     const popupPhraseMap = state.phraseTranslations[popup.sentenceId];
@@ -617,11 +704,22 @@ export async function renderBookReaderPage(root, params) {
         if (words.length > 0) {
           readingArea.appendChild(h('div', { className: 'study-words-after-paragraph' },
             h('div', { className: 'study-words-after-list' },
-              words.map((word) => h('span', { className: 'study-words-after-item' },
-                h('strong', null, word.word),
-                word.transcription ? h('span', { className: 'study-word-transcription' }, ` [${word.transcription}]`) : null,
-                word.translations ? h('span', { className: 'study-word-translation' }, ` — ${word.translations}`) : null,
-              )),
+              words.map((word) => {
+                const primary = firstTranslationLine(word.translations);
+                const canOpen = word.syllable_id != null;
+                const wordEl = canOpen
+                  ? h('a', {
+                      href: `/syllables/${encodeURIComponent(word.syllable_id)}`,
+                      className: 'study-word-link',
+                      onclick: (event) => { event.preventDefault(); openSyllablePopup(word); },
+                    }, word.word)
+                  : h('strong', null, word.word);
+                return h('span', { className: 'study-words-after-item' },
+                  wordEl,
+                  word.transcription ? h('span', { className: 'study-word-transcription' }, ` [${word.transcription}]`) : null,
+                  primary ? h('span', { className: 'study-word-translation' }, ` — ${primary}`) : null,
+                );
+              }),
             ),
           ));
         }
