@@ -1509,6 +1509,12 @@ a:hover {
 }
 
 /* Reader: sentence popups */
+.llm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 199999;
+}
+
 .reader-modal-backdrop {
   position: fixed;
   inset: 0;

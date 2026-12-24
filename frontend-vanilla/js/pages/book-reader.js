@@ -294,32 +294,39 @@ export async function renderBookReaderPage(root, params) {
     }
   }
 
+  function closeLlm() {
+    state.llmVisible = false; state.llmStartTs = null; stopLlmTimer(); renderLlm();
+  }
+
   function renderLlm() {
     if (!state.llmVisible) { mount(llmHost); return; }
     const timerSpan = h('span', { className: 'opacity-75', style: { fontSize: '0.9em', color: '#ced4da' } },
       `Время: ${(state.llmElapsedMs / 1000).toFixed(2)} с`);
     mount(llmHost,
-      h('div', {
-        className: 'shadow border-top',
-        style: {
-          position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 200000,
-          maxHeight: '40vh', overflowY: 'auto', backgroundColor: '#121212', color: '#f8f9fa', borderTopColor: '#343a40',
+      h('div', { className: 'llm-backdrop', onclick: closeLlm },
+        h('div', {
+          className: 'shadow border-top',
+          style: {
+            position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 200000,
+            maxHeight: '40vh', overflowY: 'auto', backgroundColor: '#121212', color: '#f8f9fa', borderTopColor: '#343a40',
+          },
+          onclick: (event) => event.stopPropagation(),
         },
-      },
-        h('div', { className: 'container py-2', style: { textAlign: 'left', fontSize: `${state.fontSize}rem` } },
-          h('div', { className: 'd-flex justify-content-between align-items-center mb-2' },
-            h('div', { className: 'd-flex align-items-center gap-2' },
-              h('strong', { style: { color: '#e9ecef' } }, 'Объяснение LLM'),
-              timerSpan,
+          h('div', { className: 'container py-2', style: { textAlign: 'left', fontSize: `${state.fontSize}rem` } },
+            h('div', { className: 'd-flex justify-content-between align-items-center mb-2' },
+              h('div', { className: 'd-flex align-items-center gap-2' },
+                h('strong', { style: { color: '#e9ecef' } }, 'Объяснение LLM'),
+                timerSpan,
+              ),
+              h('button', {
+                className: 'btn btn-sm btn-outline-light', 'aria-label': 'Закрыть',
+                onclick: (event) => { event.stopPropagation(); closeLlm(); },
+              }, '✖'),
             ),
-            h('button', {
-              className: 'btn btn-sm btn-outline-light', 'aria-label': 'Закрыть',
-              onclick: () => { state.llmVisible = false; state.llmStartTs = null; stopLlmTimer(); renderLlm(); },
-            }, '✖'),
+            state.llmLoading ? h('div', { className: 'opacity-75', style: { color: '#ced4da' } }, 'Запрос к модели…') : null,
+            state.llmError ? h('div', { className: 'alert alert-danger py-1 mb-2' }, state.llmError) : null,
+            state.llmResult ? h('div', { className: 'llm-result llm-panel llm-explanation' }, renderExplanation(state.llmResult)) : null,
           ),
-          state.llmLoading ? h('div', { className: 'opacity-75', style: { color: '#ced4da' } }, 'Запрос к модели…') : null,
-          state.llmError ? h('div', { className: 'alert alert-danger py-1 mb-2' }, state.llmError) : null,
-          state.llmResult ? h('div', { className: 'llm-result llm-panel llm-explanation' }, renderExplanation(state.llmResult)) : null,
         ),
       ),
     );
@@ -762,6 +769,7 @@ export async function renderBookReaderPage(root, params) {
 
   const onKey = (event) => {
     if (event.key === 'Escape' && state.popup) closePopup();
+    else if (event.key === 'Escape' && state.llmVisible) closeLlm();
   };
   window.addEventListener('keydown', onKey);
 
