@@ -23,6 +23,7 @@ from db import activity as activity_log
 from db import preferences as user_preferences
 from db import translations as sentence_cache
 from db import usage as usage_log
+from dialogue_typography import to_russian_dialogue
 from pydantic import BaseModel
 from urllib.parse import quote
 from io import BytesIO
@@ -604,12 +605,30 @@ async def get_book_paragraph(
     id_paragraph: int,
     db: AsyncSession = Depends(get_db),
 ):
-    return await books.get_paragraph(
+    user_name = request.session.get("user")
+    sentences = await books.get_paragraph(
         db,
         id_book=id_book,
         id_paragraph=id_paragraph,
-        user_name=request.session.get("user"),
+        user_name=user_name,
     )
+    if not user_name:
+        return sentences
+    user_id = await users.aget_user_id(db, user_name)
+    if user_id is None:
+        return sentences
+    prefs = await user_preferences.get_preferences(db, user_id)
+    if not prefs.web_russian_dialogues:
+        return sentences
+    return [
+        dto.SentenceDTO(
+            id_sentence=sentence.id_sentence,
+            sentence=to_russian_dialogue(sentence.sentence),
+            id_book=sentence.id_book,
+            id_paragraph=sentence.id_paragraph,
+        )
+        for sentence in sentences
+    ]
 
 
 @app.post("/api/book/paragraph")
@@ -1563,6 +1582,7 @@ async def get_structure_settings(
         web_click_tts=prefs.web_click_tts,
         web_popup_word_tts=prefs.web_popup_word_tts,
         web_study_words_after_paragraph=(prefs.web_study_words_after_paragraph),
+        web_russian_dialogues=prefs.web_russian_dialogues,
         web_sparkle_count=prefs.web_sparkle_count,
         web_sparkle_interval=prefs.web_sparkle_interval,
         web_sparkle_duration=prefs.web_sparkle_duration,
@@ -1694,6 +1714,11 @@ async def update_structure_settings(
             payload.web_study_words_after_paragraph
             if payload.web_study_words_after_paragraph is not None
             else current.web_study_words_after_paragraph
+        ),
+        web_russian_dialogues=(
+            payload.web_russian_dialogues
+            if payload.web_russian_dialogues is not None
+            else current.web_russian_dialogues
         ),
         web_sparkle_count=(
             max(1, min(8, payload.web_sparkle_count))
@@ -2213,10 +2238,13 @@ async def book_paragraph_structures(
     structures: dict[int, dict] = {}
     parse_started = time.perf_counter()
     for sentence in sentences:
+        sentence_text = sentence.sentence
+        if prefs.web_russian_dialogues:
+            sentence_text = to_russian_dialogue(sentence_text)
         try:
             structures[sentence.id_sentence] = await anyio.to_thread.run_sync(
                 structure_service.parse_sentence,
-                sentence.sentence,
+                sentence_text,
                 effective_model,
             )
         except (ValueError, RuntimeError) as exc:
@@ -2246,6 +2274,7 @@ async def book_paragraph_structures(
         click_tts=prefs.web_click_tts,
         popup_word_tts=prefs.web_popup_word_tts,
         study_words_after_paragraph=prefs.web_study_words_after_paragraph,
+        russian_dialogues=prefs.web_russian_dialogues,
         sparkle_count=prefs.web_sparkle_count,
         sparkle_interval=prefs.web_sparkle_interval,
         sparkle_duration=prefs.web_sparkle_duration,

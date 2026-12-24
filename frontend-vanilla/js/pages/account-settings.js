@@ -17,7 +17,8 @@ export function renderAccountSettingsPage(root) {
     telegramDisplay: 'emoji', telegramAnalysis: 'off', telegramChunks: false,
     webDisplay: 'off', webAnalysis: 'off', webChunks: false, webClickSelect: false,
     webReadingSparkles: false, webReadingHover: false, webClickUnderline: false, webClickTts: false,
-    webPopupWordTts: false, webStudyWordsAfterParagraph: false, morphologyInputMode: 'boundary',
+    webPopupWordTts: false, webStudyWordsAfterParagraph: false, webRussianDialogues: false,
+    morphologyInputMode: 'boundary',
     logTileClicks: false, logSearchQueries: false,
     sparkleCount: 2, sparkleInterval: 5, sparkleDuration: 1.6, sparkleBrightness: 100,
     hoverDuration: 0.45, hoverBrightness: 100,
@@ -47,6 +48,7 @@ export function renderAccountSettingsPage(root) {
     state.webClickTts = !!data.web_click_tts;
     state.webPopupWordTts = !!data.web_popup_word_tts;
     state.webStudyWordsAfterParagraph = !!data.web_study_words_after_paragraph;
+    state.webRussianDialogues = !!data.web_russian_dialogues;
     state.morphologyInputMode = data.web_morphology_input_mode || 'boundary';
     state.logTileClicks = !!data.log_tile_clicks;
     state.logSearchQueries = !!data.log_search_queries;
@@ -132,6 +134,7 @@ export function renderAccountSettingsPage(root) {
           web_click_tts: state.webClickTts,
           web_popup_word_tts: state.webPopupWordTts,
           web_study_words_after_paragraph: state.webStudyWordsAfterParagraph,
+          web_russian_dialogues: state.webRussianDialogues,
           web_morphology_input_mode: state.morphologyInputMode,
           log_tile_clicks: state.logTileClicks,
           log_search_queries: state.logSearchQueries,

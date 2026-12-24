@@ -12,7 +12,7 @@ export async function renderBookReaderPage(root, params) {
     llmVisible: false, llmLoading: false, llmResult: null, llmElapsedMs: 0, llmError: null, llmStartTs: null,
     structureDisplay: 'off', structureAnalysis: 'off', structureChunks: false,
     clickSelect: false, readingSparkles: false, readingHover: false, clickUnderline: false, clickTts: false,
-    popupWordTts: false, studyWordsAfterParagraph: false,
+    popupWordTts: false, studyWordsAfterParagraph: false, russianDialogues: false,
     sparkleCount: 2, sparkleInterval: 5, sparkleDuration: 1.6, sparkleBrightness: 100,
     hoverDuration: 0.45, hoverBrightness: 100, underlinedId: null,
     contentWidth: (() => { const v = parseFloat(localStorage.getItem('readerContentWidth')); return Number.isFinite(v) ? v : 1200; })(),
@@ -162,6 +162,7 @@ export async function renderBookReaderPage(root, params) {
         if (typeof data.click_tts === 'boolean') state.clickTts = data.click_tts;
         if (typeof data.popup_word_tts === 'boolean') state.popupWordTts = data.popup_word_tts;
         if (typeof data.study_words_after_paragraph === 'boolean') state.studyWordsAfterParagraph = data.study_words_after_paragraph;
+        if (typeof data.russian_dialogues === 'boolean') state.russianDialogues = data.russian_dialogues;
         if (typeof data.sparkle_count === 'number') state.sparkleCount = data.sparkle_count;
         if (typeof data.sparkle_interval === 'number') state.sparkleInterval = data.sparkle_interval;
         if (typeof data.sparkle_duration === 'number') state.sparkleDuration = data.sparkle_duration;
@@ -684,6 +685,9 @@ export async function renderBookReaderPage(root, params) {
       (p.sentences || []).forEach((s, idx) => {
         const structure = state.structures[s.id_sentence];
         const decorate = Boolean(structure) && (state.structureDisplay !== 'off' || state.structureChunks);
+        const sentenceText = decorate ? (structure.sentence || '') : (s.sentence || '');
+        const isDialogue = state.russianDialogues && /^—/.test(sentenceText.trimStart());
+        if (idx > 0) sentenceEls.push(document.createTextNode(isDialogue ? '\n' : ' '));
         const span = h('span', {
           className: state.underlinedId === s.id_sentence ? 'sentence-clicked' : undefined,
           style: { cursor: interactive ? 'pointer' : 'text', fontSize: `${state.fontSize}rem` },
@@ -697,7 +701,6 @@ export async function renderBookReaderPage(root, params) {
         if (!state.clickTts) sentenceEls.push(actionBtn('Озвучить предложение', () => playSentenceTTS(s.sentence), state.ttsLoading, state.ttsLoading ? '…' : '🔊'));
         sentenceEls.push(actionBtn('Перевод предложения', () => openTranslation(s), false, '🌐'));
         sentenceEls.push(actionBtn('Объяснить предложение (LLM)', () => analyzeSentence(s), state.llmLoading, state.llmLoading ? '…' : '🧠'));
-        if (idx !== p.sentences.length - 1) sentenceEls.push(document.createTextNode(' '));
       });
 
       readingArea.appendChild(h('div', { className: 'card mb-3' },

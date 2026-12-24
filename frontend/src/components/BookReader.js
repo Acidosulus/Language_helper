@@ -59,6 +59,7 @@ function BookReader() {
   const [popupWordTts, setPopupWordTts] = useState(false);
   const [studyWordsAfterParagraph, setStudyWordsAfterParagraph] =
     useState(false);
+  const [russianDialogues, setRussianDialogues] = useState(false);
   // Tuning for the reading effects (configured on /settings).
   const [sparkleCount, setSparkleCount] = useState(2);
   const [sparkleInterval, setSparkleInterval] = useState(5);
@@ -232,6 +233,9 @@ function BookReader() {
           if (typeof data.popup_word_tts === 'boolean') setPopupWordTts(data.popup_word_tts);
           if (typeof data.study_words_after_paragraph === 'boolean') {
             setStudyWordsAfterParagraph(data.study_words_after_paragraph);
+          }
+          if (typeof data.russian_dialogues === 'boolean') {
+            setRussianDialogues(data.russian_dialogues);
           }
           if (typeof data.sparkle_count === 'number') setSparkleCount(data.sparkle_count);
           if (typeof data.sparkle_interval === 'number') setSparkleInterval(data.sparkle_interval);
@@ -1100,8 +1104,11 @@ function BookReader() {
                 {p.sentences.map((s, idx) => {
                   const structure = structures[s.id_sentence];
                   const decorate = Boolean(structure) && (structureDisplay !== 'off' || structureChunks);
+                  const sentenceText = decorate ? (structure.sentence || '') : (s.sentence || '');
+                  const isDialogue = russianDialogues && /^—/.test(sentenceText.trimStart());
                   return (
                     <React.Fragment key={idx}>
+                      {idx > 0 && (isDialogue ? '\n' : ' ')}
                       <span
                         onClick={
                           clickSelect || clickUnderline || clickTts
@@ -1159,7 +1166,6 @@ function BookReader() {
                       >
                         {llmLoading ? '…' : '🧠'}
                       </button>
-                      {idx !== p.sentences.length - 1 && ' '}
                     </React.Fragment>
                   );
                 })}

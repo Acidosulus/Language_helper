@@ -27,6 +27,7 @@ class StructurePreferences:
     web_click_tts: bool = False
     web_popup_word_tts: bool = False
     web_study_words_after_paragraph: bool = False
+    web_russian_dialogues: bool = False
     # Тонкая настройка эффектов чтения.
     web_sparkle_count: int = 2
     web_sparkle_interval: float = 5.0
@@ -70,6 +71,7 @@ async def get_preferences(
             web_click_tts=False,
             web_popup_word_tts=False,
             web_study_words_after_paragraph=False,
+            web_russian_dialogues=False,
             log_tile_clicks=False,
             log_search_queries=False,
         )
@@ -90,6 +92,7 @@ async def get_preferences(
         web_study_words_after_paragraph=bool(
             row.web_study_words_after_paragraph
         ),
+        web_russian_dialogues=bool(row.web_russian_dialogues),
         web_sparkle_count=int(row.web_sparkle_count),
         web_sparkle_interval=float(row.web_sparkle_interval),
         web_sparkle_duration=float(row.web_sparkle_duration),
@@ -121,6 +124,7 @@ async def save_preferences(
     web_click_tts: bool = False,
     web_popup_word_tts: bool = False,
     web_study_words_after_paragraph: bool = False,
+    web_russian_dialogues: bool = False,
     web_sparkle_count: int = 2,
     web_sparkle_interval: float = 5.0,
     web_sparkle_duration: float = 1.6,
@@ -148,6 +152,7 @@ async def save_preferences(
         web_click_tts=web_click_tts,
         web_popup_word_tts=web_popup_word_tts,
         web_study_words_after_paragraph=web_study_words_after_paragraph,
+        web_russian_dialogues=web_russian_dialogues,
         web_sparkle_count=web_sparkle_count,
         web_sparkle_interval=web_sparkle_interval,
         web_sparkle_duration=web_sparkle_duration,
@@ -179,6 +184,7 @@ async def save_preferences(
                 "web_study_words_after_paragraph": (
                     stmt.excluded.web_study_words_after_paragraph
                 ),
+                "web_russian_dialogues": stmt.excluded.web_russian_dialogues,
                 "web_sparkle_count": stmt.excluded.web_sparkle_count,
                 "web_sparkle_interval": stmt.excluded.web_sparkle_interval,
                 "web_sparkle_duration": stmt.excluded.web_sparkle_duration,
@@ -210,6 +216,7 @@ async def save_preferences(
         web_click_tts=web_click_tts,
         web_popup_word_tts=web_popup_word_tts,
         web_study_words_after_paragraph=web_study_words_after_paragraph,
+        web_russian_dialogues=web_russian_dialogues,
         web_sparkle_count=web_sparkle_count,
         web_sparkle_interval=web_sparkle_interval,
         web_sparkle_duration=web_sparkle_duration,

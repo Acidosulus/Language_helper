@@ -72,6 +72,7 @@ function AccountSettings() {
   const [webPopupWordTts, setWebPopupWordTts] = useState(false);
   const [webStudyWordsAfterParagraph, setWebStudyWordsAfterParagraph] =
     useState(false);
+  const [webRussianDialogues, setWebRussianDialogues] = useState(false);
   const [morphologyInputMode, setMorphologyInputMode] = useState('boundary');
   const [sparkleCount, setSparkleCount] = useState(2);
   const [sparkleInterval, setSparkleInterval] = useState(5);
@@ -131,6 +132,7 @@ function AccountSettings() {
       setWebStudyWordsAfterParagraph(
         !!data.web_study_words_after_paragraph
       );
+      setWebRussianDialogues(!!data.web_russian_dialogues);
       setMorphologyInputMode(data.web_morphology_input_mode || 'boundary');
       setSparkleCount(data.web_sparkle_count ?? 2);
       setSparkleInterval(data.web_sparkle_interval ?? 5);
@@ -199,6 +201,7 @@ function AccountSettings() {
           web_click_tts: webClickTts,
           web_popup_word_tts: webPopupWordTts,
           web_study_words_after_paragraph: webStudyWordsAfterParagraph,
+          web_russian_dialogues: webRussianDialogues,
           web_morphology_input_mode: morphologyInputMode,
           web_sparkle_count: Number(sparkleCount),
           web_sparkle_interval: Number(sparkleInterval),
@@ -231,6 +234,7 @@ function AccountSettings() {
       setWebStudyWordsAfterParagraph(
         !!data.web_study_words_after_paragraph
       );
+      setWebRussianDialogues(!!data.web_russian_dialogues);
       setMorphologyInputMode(data.web_morphology_input_mode || 'boundary');
       setSparkleCount(data.web_sparkle_count ?? 2);
       setSparkleInterval(data.web_sparkle_interval ?? 5);
@@ -651,6 +655,17 @@ function AccountSettings() {
                   }}
                 />
                 Показывать слова на изучении после абзаца (перевод и транскрипция)
+              </label>
+              <label className="settings-checkbox">
+                <input
+                  type="checkbox"
+                  checked={webRussianDialogues}
+                  onChange={(e) => {
+                    setWebRussianDialogues(e.target.checked);
+                    setStructureSaved(false);
+                  }}
+                />
+                Диалоги в стиле русской типографики (тире вместо кавычек)
               </label>
               <div className={`settings-effects${webReadingSparkles ? '' : ' settings-effects-muted'}`}>
                 <p className="settings-row">

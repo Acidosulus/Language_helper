@@ -413,6 +413,10 @@ class UserPreference(Base):
     web_study_words_after_paragraph: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
     )
+    # Показывать диалоги в стиле русской типографики (тире вместо кавычек).
+    web_russian_dialogues: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
     # Настройки эффектов чтения (искры и подсветка при наведении).
     web_sparkle_count: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="2"

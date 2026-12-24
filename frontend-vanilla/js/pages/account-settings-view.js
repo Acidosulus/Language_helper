@@ -146,6 +146,7 @@ function buildStructureSection(state, actions) {
     checkboxRow('Озвучивать предложение по клику (кнопка 🔊 скрывается)', s.webClickTts, (v) => { s.webClickTts = v; s.structureSaved = false; actions.rerender(); }),
     checkboxRow('Озвучивать предложение по клику на слово в карточке перевода (кнопка 🔊 скрывается)', s.webPopupWordTts, (v) => { s.webPopupWordTts = v; s.structureSaved = false; actions.rerender(); }),
     checkboxRow('Показывать слова на изучении после абзаца (перевод и транскрипция)', s.webStudyWordsAfterParagraph, (v) => { s.webStudyWordsAfterParagraph = v; s.structureSaved = false; actions.rerender(); }),
+    checkboxRow('Диалоги в стиле русской типографики (тире вместо кавычек)', s.webRussianDialogues, (v) => { s.webRussianDialogues = v; s.structureSaved = false; actions.rerender(); }),
     h('div', { className: `settings-effects${s.webReadingSparkles ? '' : ' settings-effects-muted'}` },
       mkRange('Слов за вспышку', s.sparkleCount, { min: 1, max: 8, step: 1 }, (v) => String(v), (v) => { s.sparkleCount = v; s.structureSaved = false; }, sparkleCountValue),
       mkRange('Пауза между вспышками', s.sparkleInterval, { min: 1, max: 20, step: 1 }, (v) => `${v} с`, (v) => { s.sparkleInterval = v; s.structureSaved = false; }, sparkleIntervalValue),
