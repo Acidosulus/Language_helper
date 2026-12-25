@@ -8,6 +8,11 @@ export function renderBookImportPage(root) {
   const state = { file: null, bookName: '', loading: false, error: '' };
   const host = h('div', { className: 'container mt-4' });
   root.appendChild(host);
+  let submitBtn = null;
+
+  function updateSubmitState() {
+    if (submitBtn) submitBtn.disabled = state.loading || !state.file;
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -37,6 +42,9 @@ export function renderBookImportPage(root) {
   }
 
   function render() {
+    submitBtn = h('button', {
+      type: 'submit', className: 'btn btn-primary me-2', disabled: state.loading || !state.file,
+    }, state.loading ? 'Загружаем…' : 'Загрузить книгу');
     mount(host,
       h('h2', null, 'Добавить книгу'),
       state.error ? h('div', { className: 'alert alert-danger', role: 'alert' }, state.error) : null,
@@ -54,18 +62,18 @@ export function renderBookImportPage(root) {
           h('label', { htmlFor: 'book_file', className: 'form-label' }, 'Файл книги'),
           h('input', {
             type: 'file', className: 'form-control', id: 'book_file', name: 'file',
-            accept: ACCEPTED_EXTENSIONS, disabled: state.loading, required: true,
+            accept: ACCEPTED_EXTENSIONS, disabled: state.loading,
             onchange: (e) => {
               state.file = (e.target.files && e.target.files[0]) || null;
               state.error = '';
-              render();
+              updateSubmitState();
             },
           }),
+          state.file ? h('div', { className: 'form-text' }, `Выбран файл: ${state.file.name}`) : null,
           h('div', { className: 'form-text' }, 'Поддерживаются форматы .txt, .fb2 и .epub, размер до 20 МБ.'),
         ),
         h('div', { className: 'mt-4' },
-          h('button', { type: 'submit', className: 'btn btn-primary me-2', disabled: state.loading || !state.file },
-            state.loading ? 'Загружаем…' : 'Загрузить книгу'),
+          submitBtn,
           h('a', { href: '/books', className: 'btn btn-secondary' }, 'Отмена'),
         ),
       ),
