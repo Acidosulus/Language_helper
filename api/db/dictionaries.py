@@ -80,6 +80,72 @@ async def _entries_by_ids(
     return list(result.scalars().all())
 
 
+def lookup_to_syllable(
+    lookup: dto.DictionaryLookupOut,
+    fallback_word: str = "",
+) -> dto.Syllable:
+    """Собирает слово на запоминание из найденной словарной статьи."""
+    entries = lookup.entries
+    if not entries:
+        return dto.Syllable(
+            word=fallback_word or lookup.word,
+            paragraphs=[],
+        )
+
+    primary = entries[0]
+    word = primary.lemma or lookup.normalized or fallback_word
+    transcription = next(
+        (
+            entry.ipa or entry.ipa_uk or entry.ipa_us
+            for entry in entries
+            if entry.ipa or entry.ipa_uk or entry.ipa_us
+        ),
+        None,
+    )
+
+    translations: list[str] = []
+    seen_translations: set[str] = set()
+    for entry in entries:
+        for sense in entry.senses:
+            text = (sense.translation or "").strip()
+            if text and text not in seen_translations:
+                seen_translations.add(text)
+                translations.append(text)
+
+    paragraphs: list[dto.SyllableParagraph] = []
+    seen_examples: set[str] = set()
+    for entry in entries:
+        example = (entry.example or "").strip()
+        if not example or example in seen_examples:
+            continue
+        seen_examples.add(example)
+        paragraphs.append(
+            dto.SyllableParagraph(
+                example=example,
+                translate=(entry.example_translation or "").strip(),
+                sequence=len(paragraphs) + 1,
+            )
+        )
+
+    examples_text = "\n".join(
+        f"{item.example} — {item.translate}".strip(" —")
+        for item in paragraphs
+    )
+
+    return dto.Syllable(
+        syllable_id=None,
+        word=word,
+        transcription=transcription,
+        translations="\n".join(translations),
+        examples=examples_text or None,
+        show_count=0,
+        ready=0,
+        last_view=None,
+        user_id=None,
+        paragraphs=paragraphs,
+    )
+
+
 async def lookup_word(
     db: AsyncSession,
     dictionary: models.Dictionary,

@@ -20,6 +20,7 @@ export async function renderBookReaderPage(root, params) {
     structures: {}, structuresLoading: false, popup: null,
     translations: {}, phraseTranslations: {}, phraseLoading: {},
     syllables: {}, dictionary: null, dictionaryLookups: {},
+    dictionarySaving: {}, dictionarySaved: {}, dictionaryErrors: {},
   };
 
   const container = h('div', { className: 'container mt-4', style: { maxWidth: '100%' } });
@@ -528,6 +529,32 @@ export async function renderBookReaderPage(root, params) {
     renderPopup();
   }
 
+  async function addDictionaryWord(popup) {
+    const lookupKey = popup.lookupKey;
+    if (!lookupKey || state.dictionarySaving[lookupKey] || state.dictionarySaved[lookupKey]) return;
+    state.dictionarySaving = { ...state.dictionarySaving, [lookupKey]: true };
+    state.dictionaryErrors = { ...state.dictionaryErrors, [lookupKey]: '' };
+    renderPopup();
+    try {
+      const res = await apiFetch('/dictionary/add-syllable', {
+        method: 'POST',
+        body: { word: popup.word, dictionary: popup.dictionary?.slug },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      state.dictionarySaved = { ...state.dictionarySaved, [lookupKey]: true };
+    } catch (e) {
+      console.error('add syllable failed', e);
+      state.dictionaryErrors = {
+        ...state.dictionaryErrors,
+        [lookupKey]: e.message || 'Не удалось добавить слово на запоминание.',
+      };
+    } finally {
+      state.dictionarySaving = { ...state.dictionarySaving, [lookupKey]: false };
+      renderPopup();
+    }
+  }
+
   function renderDictionaryEntry(entry) {
     const senses = Array.isArray(entry.senses) ? entry.senses : [];
     const posLabel = DICTIONARY_POS_LABELS[entry.pos] || entry.pos || '';
@@ -575,6 +602,21 @@ export async function renderBookReaderPage(root, params) {
     const titleWord = primaryEntry?.lemma || requestedWord;
     const ttsText = primaryEntry?.lemma || requestedWord;
     const matchedForms = Array.isArray(data.matched_forms) ? data.matched_forms : [];
+    const lookupKey = popup.lookupKey || '';
+    const savingSyllable = !!state.dictionarySaving[lookupKey];
+    const savedSyllable = !!state.dictionarySaved[lookupKey];
+    const syllableError = state.dictionaryErrors[lookupKey] || '';
+    const addSyllableAction = entries.length
+      ? h('div', { className: 'dictionary-actions' },
+          h('button', {
+            type: 'button', className: 'btn btn-sm btn-primary',
+            disabled: savingSyllable || savedSyllable,
+            title: 'Создать слово на запоминании из этой словарной статьи',
+            onclick: (event) => { event.stopPropagation(); addDictionaryWord(popup); },
+          }, savedSyllable ? '✓ Добавлено на запоминание' : savingSyllable ? 'Сохраняем…' : '➕ Создать слово на запоминании'),
+          syllableError ? h('div', { className: 'dictionary-add-error' }, syllableError) : null,
+        )
+      : null;
     const body = popup.loading
       ? h('div', { className: 'reader-modal-empty' }, 'Загружаем…')
       : popup.error
@@ -613,6 +655,7 @@ export async function renderBookReaderPage(root, params) {
             ),
           ),
           dictionary.label ? h('div', { className: 'dictionary-source' }, dictionary.label) : null,
+          addSyllableAction,
           body,
         ),
       ),

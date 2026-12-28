@@ -117,6 +117,11 @@ class DictionaryLookupOut(BaseModel):
     entries: list[DictionaryEntryOut] = Field(default_factory=list)
 
 
+class DictionaryAddSyllableIn(BaseModel):
+    word: str
+    dictionary: Optional[str] = None
+
+
 class BookStructuresOut(BaseModel):
     model: Optional[str] = None
     display: str = "off"

@@ -871,6 +871,57 @@ async def dictionary_lookup(
     return await dictionary_repo.lookup_word(db, selected, word)
 
 
+@app.post("/api/dictionary/add-syllable", response_model=dto.Syllable)
+async def dictionary_add_syllable(
+    payload: dto.DictionaryAddSyllableIn,
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_autocommit),
+):
+    """Создаёт слово на запоминании из словарной статьи."""
+    dictionaries = await dictionary_repo.list_dictionaries(db)
+    if payload.dictionary:
+        selected = next(
+            (
+                item
+                for item in dictionaries
+                if item.slug == payload.dictionary
+            ),
+            None,
+        )
+        if selected is None:
+            raise HTTPException(status_code=404, detail="Dictionary not found")
+    else:
+        prefs = await user_preferences.get_preferences(
+            db, current_user.user_id
+        )
+        selected = dictionary_repo.resolve_dictionary(
+            prefs.web_dictionary, dictionaries
+        )
+    if selected is None:
+        raise HTTPException(
+            status_code=400, detail="Dictionary is not selected"
+        )
+
+    lookup = await dictionary_repo.lookup_word(db, selected, payload.word)
+    if not lookup.entries:
+        raise HTTPException(
+            status_code=404, detail="No dictionary entry for this word"
+        )
+
+    syllable_data = dictionary_repo.lookup_to_syllable(lookup, payload.word)
+    existing = await syllables.get_syllable_by_word(db, syllable_data.word)
+    if existing is not None:
+        if existing.user_id == current_user.user_id:
+            return existing
+        raise HTTPException(
+            status_code=409,
+            detail="Слово уже добавлено другим пользователем",
+        )
+    return await syllables.save_syllable(
+        db, syllable_data, current_user.name
+    )
+
+
 @app.get("/api/word_from_wooordhunt", response_model=dto.Syllable)
 async def word_from_wooordhunt(request: Request, word: str) -> dto.Syllable:
     lc_link = rf"https://wooordhunt.ru/word/{word}"

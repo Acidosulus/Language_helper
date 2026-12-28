@@ -22,6 +22,19 @@ async def get_syllable(db: AsyncSession, syllable_id: int, username: str):
     return result.scalar_one_or_none()
 
 
+async def get_syllable_by_word(
+    db: AsyncSession, word: str
+) -> Optional[models.Syllable]:
+    """Ищет слово на запоминании по слову без учёта регистра."""
+    result = await db.execute(
+        select(models.Syllable)
+        .where(func.lower(models.Syllable.word) == (word or "").lower())
+        .options(selectinload(models.Syllable.paragraphs))
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
 async def save_syllable(
     db: AsyncSession, syllable: models.Syllable, username: str
 ) -> models.Syllable:

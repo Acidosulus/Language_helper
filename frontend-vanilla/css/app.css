@@ -1627,6 +1627,16 @@ a:hover {
   margin-bottom: 0.75rem;
 }
 
+.dictionary-actions {
+  margin-bottom: 0.75rem;
+}
+
+.dictionary-add-error {
+  margin-top: 0.4rem;
+  color: #f28b82;
+  font-size: 0.9em;
+}
+
 .dictionary-forms {
   color: #adb5bd;
   font-size: 0.9em;
