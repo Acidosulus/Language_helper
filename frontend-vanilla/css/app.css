@@ -1663,12 +1663,14 @@ a:hover {
 
 .dictionary-word {
   font-size: 1.25em;
-  color: #fff;
+  font-weight: 700;
+  color: #ffd166;
 }
 
 .dictionary-pos {
-  color: #9ecbff;
+  color: #4dd0e1;
   font-size: 0.9em;
+  font-weight: 600;
 }
 
 .dictionary-meta-chip {
@@ -1679,30 +1681,47 @@ a:hover {
   border-radius: 999px;
 }
 
+.dictionary-freq-rank {
+  color: #ff9f43;
+  border-color: rgba(255, 159, 67, 0.55);
+}
+
+.dictionary-primary-sense {
+  color: #b8c0cc;
+  border-color: rgba(184, 192, 204, 0.45);
+}
+
 .dictionary-ipa {
-  color: #9ecbff;
+  color: #7ee787;
   margin-bottom: 0.5rem;
+  font-weight: 600;
 }
 
 .dictionary-ipa-variants {
-  color: #adb5bd;
+  color: #64b5a0;
   font-size: 0.9em;
+  font-weight: 400;
 }
 
 .dictionary-senses {
   margin: 0 0 0.5rem;
   padding-left: 1.4rem;
   line-height: 1.5;
+  color: #ff8fab;
+}
+
+.dictionary-senses li::marker {
+  color: #ff8fab;
 }
 
 .dictionary-note {
-  color: #ced4da;
+  color: #c792ea;
   font-size: 0.92em;
   margin-bottom: 0.5rem;
 }
 
 .dictionary-note-label {
-  color: #adb5bd;
+  color: #8b93a1;
   font-size: 0.85em;
   margin-bottom: 0.2rem;
 }
@@ -1711,8 +1730,14 @@ a:hover {
   margin-top: 0.4rem;
 }
 
+.dictionary-example-text {
+  color: #82aaff;
+  font-size: 0.96em;
+}
+
 .dictionary-example-translation {
-  color: #adb5bd;
+  color: #ffb86c;
+  font-size: 0.93em;
 }
 
 .reader-modal-analysis {

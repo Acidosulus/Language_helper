@@ -581,8 +581,8 @@ export async function renderBookReaderPage(root, params) {
       h('div', { className: 'dictionary-entry-head' },
         h('strong', { className: 'dictionary-word' }, entry.lemma || ''),
         posLabel ? h('span', { className: 'dictionary-pos' }, posLabel) : null,
-        entry.freq_rank != null ? h('span', { className: 'dictionary-meta-chip', title: 'Частотный рейтинг' }, `#${entry.freq_rank}`) : null,
-        entry.primary_sense ? h('span', { className: 'dictionary-meta-chip' }, 'основное значение') : null,
+        entry.freq_rank != null ? h('span', { className: 'dictionary-meta-chip dictionary-freq-rank', title: 'Частотный рейтинг' }, `#${entry.freq_rank}`) : null,
+        entry.primary_sense ? h('span', { className: 'dictionary-meta-chip dictionary-primary-sense' }, 'основное значение') : null,
       ),
       mainIpa
         ? h('div', { className: 'dictionary-ipa' },
@@ -601,7 +601,7 @@ export async function renderBookReaderPage(root, params) {
       entry.example
         ? h('div', { className: 'dictionary-example' },
             h('div', { className: 'dictionary-note-label' }, 'Пример'),
-            h('p', { className: 'mb-1' }, entry.example),
+            h('p', { className: 'mb-1 dictionary-example-text' }, entry.example),
             entry.example_translation ? h('p', { className: 'mb-1 dictionary-example-translation' }, entry.example_translation) : null,
           )
         : null,
