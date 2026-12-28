@@ -680,13 +680,9 @@ function BookReader() {
     fetchStudyWords();
   }, [paragraphs, apiUrl]);
 
-  const getStudyWordsForParagraph = (paragraph) => {
-    if (!paragraph || !studyMap) return [];
-    const text = (paragraph.sentences || [])
-      .map((s) => s.sentence || '')
-      .join(' ');
-    if (!text.trim()) return [];
-    const tokens = text.toLowerCase().match(/[\p{L}\p{N}_'-]+/gu) || [];
+  const getStudyWordsForText = (text) => {
+    if (!text || !studyMap) return [];
+    const tokens = String(text).toLowerCase().match(/[\p{L}\p{N}_'-]+/gu) || [];
     const seen = new Set();
     const found = [];
     tokens.forEach((token) => {
@@ -698,6 +694,14 @@ function BookReader() {
       }
     });
     return found;
+  };
+
+  const getStudyWordsForParagraph = (paragraph) => {
+    if (!paragraph) return [];
+    const text = (paragraph.sentences || [])
+      .map((s) => s.sentence || '')
+      .join(' ');
+    return getStudyWordsForText(text);
   };
 
   // Helpers to highlight study words in a sentence
@@ -994,6 +998,8 @@ function BookReader() {
           })),
         }
       : popupStructure;
+  const popupStudyWords =
+    popup && popup.type !== 'syllable' ? getStudyWordsForText(popup.text) : [];
 
   // Per-sentence action buttons scale with the reading text size.
   const actionButtonStyle = {
@@ -1348,6 +1354,30 @@ function BookReader() {
                 <div className="alert alert-danger py-1 mb-0">{popup.error}</div>
               ) : (
                 <p className="reader-modal-translation">{popup.translation || '—'}</p>
+              )}
+              {popupStudyWords.length > 0 && (
+                <div className="study-words-after-paragraph">
+                  <div className="study-words-after-list">
+                    {popupStudyWords.map((word) => (
+                      <span
+                        key={String(word.word || '').toLowerCase()}
+                        className="study-words-after-item"
+                      >
+                        <strong>{word.word}</strong>
+                        {word.transcription ? (
+                          <span className="study-word-transcription">
+                            {' '}[{word.transcription}]
+                          </span>
+                        ) : null}
+                        {word.translations ? (
+                          <span className="study-word-translation">
+                            {' — '}{word.translations}
+                          </span>
+                        ) : null}
+                      </span>
+                    ))}
+                  </div>
+                </div>
               )}
               {structureAnalysis !== 'off' && popupStructure && (
                 <div className="reader-modal-analysis">

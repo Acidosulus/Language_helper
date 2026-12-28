@@ -37,6 +37,8 @@ class StructurePreferences:
     web_hover_brightness: int = 100
     # deepseek | opus (общая для бота и сайта)
     translation_model: Optional[str] = None
+    # Slug выбранного словаря ("" — не использовать).
+    web_dictionary: Optional[str] = None
     # boundary | fields — способ ввода морфем в тренировке.
     web_morphology_input_mode: Optional[str] = None
     # Журналирование переходов по плиткам и поисковых запросов.
@@ -62,6 +64,7 @@ async def get_preferences(
             web_display=None,
             web_analysis=None,
             web_chunks=False,
+            web_dictionary=None,
             web_click_select=False,
             web_reading_sparkles=False,
             web_reading_hover=False,
@@ -83,6 +86,7 @@ async def get_preferences(
         web_display=row.web_structure_display,
         web_analysis=row.web_structure_analysis,
         web_chunks=bool(row.web_structure_chunks),
+        web_dictionary=row.web_dictionary,
         web_click_select=bool(row.web_click_select),
         web_reading_sparkles=bool(row.web_reading_sparkles),
         web_reading_hover=bool(row.web_reading_hover),
@@ -117,6 +121,7 @@ async def save_preferences(
     web_display: Optional[str] = None,
     web_analysis: Optional[str] = None,
     web_chunks: bool = False,
+    web_dictionary: Optional[str] = None,
     web_click_select: bool = False,
     web_reading_sparkles: bool = False,
     web_reading_hover: bool = False,
@@ -145,6 +150,7 @@ async def save_preferences(
         web_structure_display=web_display,
         web_structure_analysis=web_analysis,
         web_structure_chunks=web_chunks,
+        web_dictionary=web_dictionary,
         web_click_select=web_click_select,
         web_reading_sparkles=web_reading_sparkles,
         web_reading_hover=web_reading_hover,
@@ -175,6 +181,7 @@ async def save_preferences(
                 "web_structure_display": stmt.excluded.web_structure_display,
                 "web_structure_analysis": stmt.excluded.web_structure_analysis,
                 "web_structure_chunks": stmt.excluded.web_structure_chunks,
+                "web_dictionary": stmt.excluded.web_dictionary,
                 "web_click_select": stmt.excluded.web_click_select,
                 "web_reading_sparkles": stmt.excluded.web_reading_sparkles,
                 "web_reading_hover": stmt.excluded.web_reading_hover,
@@ -209,6 +216,7 @@ async def save_preferences(
         web_display=web_display,
         web_analysis=web_analysis,
         web_chunks=web_chunks,
+        web_dictionary=web_dictionary,
         web_click_select=web_click_select,
         web_reading_sparkles=web_reading_sparkles,
         web_reading_hover=web_reading_hover,

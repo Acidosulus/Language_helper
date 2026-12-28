@@ -106,6 +106,14 @@ function buildStructureSection(state, actions) {
   const inlineWebOpts = displays.filter((m) => m.web_inline).map((m) => ({ value: m.id, label: WEB_INLINE_LABELS[m.id] || m.label }));
   const analysisOpts = displays.filter((m) => m.web_analysis).map((m) => ({ value: m.id, label: m.label }));
   const modelOpts = (s.structureSettings.models || []).map((m) => ({ value: m, label: m }));
+  const dictionaries = s.structureSettings.dictionaries || [];
+  const dictionaryOpts = [
+    { value: '', label: 'Не использовать' },
+    ...dictionaries.map((item) => ({
+      value: item.slug,
+      label: item.version ? `${item.label} — ${item.version}` : item.label,
+    })),
+  ];
 
   const telegramGroup = h('div', { className: 'settings-group' },
     h('h4', { className: 'settings-subtitle' }, 'Telegram (бот)'),
@@ -144,7 +152,6 @@ function buildStructureSection(state, actions) {
     checkboxRow('Подсветка слов при наведении курсора', s.webReadingHover, (v) => { s.webReadingHover = v; s.structureSaved = false; actions.rerender(); }),
     checkboxRow('Подчёркивать предложение по клику (волнистой чертой)', s.webClickUnderline, (v) => { s.webClickUnderline = v; s.structureSaved = false; actions.rerender(); }),
     checkboxRow('Озвучивать предложение по клику (кнопка 🔊 скрывается)', s.webClickTts, (v) => { s.webClickTts = v; s.structureSaved = false; actions.rerender(); }),
-    checkboxRow('Озвучивать предложение по клику на слово в карточке перевода (кнопка 🔊 скрывается)', s.webPopupWordTts, (v) => { s.webPopupWordTts = v; s.structureSaved = false; actions.rerender(); }),
     checkboxRow('Показывать слова на изучении после абзаца (перевод и транскрипция)', s.webStudyWordsAfterParagraph, (v) => { s.webStudyWordsAfterParagraph = v; s.structureSaved = false; actions.rerender(); }),
     checkboxRow('Диалоги в стиле русской типографики (тире вместо кавычек)', s.webRussianDialogues, (v) => { s.webRussianDialogues = v; s.structureSaved = false; actions.rerender(); }),
     h('div', { className: `settings-effects${s.webReadingSparkles ? '' : ' settings-effects-muted'}` },
@@ -163,6 +170,14 @@ function buildStructureSection(state, actions) {
   const modelGroup = h('div', { className: 'settings-group' },
     h('h4', { className: 'settings-subtitle' }, 'Модель разбора (общая для бота и сайта)'),
     selectRow('Модель разбора', s.structureModel, modelOpts, (v) => { s.structureModel = v; s.structureSaved = false; actions.rerender(); }),
+  );
+
+  const dictionaryGroup = h('div', { className: 'settings-group' },
+    h('h4', { className: 'settings-subtitle' }, 'Словарь'),
+    dictionaries.length
+      ? selectRow('Словарь для статей по клику на слово', s.dictionary, dictionaryOpts, (v) => { s.dictionary = v; s.structureSaved = false; actions.rerender(); })
+      : h('p', { className: 'settings-hint' }, 'Словари ещё не импортированы.'),
+    h('p', { className: 'settings-hint' }, 'Выбранный словарь используется в ридере: клик по слову в карточке перевода открывает словарную статью.'),
   );
 
   const translationGroup = h('div', { className: 'settings-group' },
@@ -191,7 +206,7 @@ function buildStructureSection(state, actions) {
   );
 
   children.push(
-    telegramGroup, browserGroup, activityGroup, modelGroup, translationGroup, morphologyGroup,
+    telegramGroup, browserGroup, dictionaryGroup, activityGroup, modelGroup, translationGroup, morphologyGroup,
     h('div', { className: 'settings-actions' },
       h('button', { type: 'button', className: 'nav-button', disabled: s.structureSaving, onclick: actions.saveStructureSettings },
         s.structureSaved ? 'Сохранено' : s.structureSaving ? 'Сохраняем…' : 'Сохранить настройки разбора'),

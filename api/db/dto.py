@@ -65,11 +65,64 @@ class BookStructuresIn(BaseModel):
     model: Optional[str] = None
 
 
+class DictionaryOut(BaseModel):
+    id: int
+    slug: str
+    label: str
+    language: Optional[str] = None
+    target_language: Optional[str] = None
+    version: Optional[str] = None
+    format: Optional[str] = None
+    source: Optional[str] = None
+    entry_count: int = 0
+    imported_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class DictionarySenseOut(BaseModel):
+    ord: int
+    translation: str
+
+
+class DictionaryEntryOut(BaseModel):
+    id: int
+    lemma: str
+    pos: str
+    freq_rank: Optional[int] = None
+    ipa: Optional[str] = None
+    ipa_uk: Optional[str] = None
+    ipa_us: Optional[str] = None
+    sound_note: Optional[str] = None
+    example: Optional[str] = None
+    example_translation: Optional[str] = None
+    primary_sense: int = 0
+    translation_source: Optional[str] = None
+    enriched: int = 0
+    senses: list[DictionarySenseOut] = Field(default_factory=list)
+
+
+class DictionaryFormOut(BaseModel):
+    form: str
+    tags: str
+
+
+class DictionaryLookupOut(BaseModel):
+    dictionary: DictionaryOut
+    word: str
+    normalized: str
+    source: str = "none"
+    matched_forms: list[DictionaryFormOut] = Field(default_factory=list)
+    entries: list[DictionaryEntryOut] = Field(default_factory=list)
+
+
 class BookStructuresOut(BaseModel):
     model: Optional[str] = None
     display: str = "off"
     analysis: str = "off"
     chunks: bool = False
+    dictionary: Optional[DictionaryOut] = None
     click_select: bool = False
     reading_sparkles: bool = False
     reading_hover: bool = False
@@ -335,6 +388,7 @@ class StructureSettingsIn(BaseModel):
     web_display: Optional[str] = None
     web_analysis: Optional[str] = None
     web_chunks: Optional[bool] = None
+    dictionary: Optional[str] = None
     web_click_select: Optional[bool] = None
     web_reading_sparkles: Optional[bool] = None
     web_reading_hover: Optional[bool] = None
@@ -372,6 +426,8 @@ class StructureSettingsOut(BaseModel):
     web_display: Optional[str] = None
     web_analysis: Optional[str] = None
     web_chunks: bool = False
+    dictionary: str = ""
+    dictionaries: list[DictionaryOut] = Field(default_factory=list)
     web_click_select: bool = False
     web_reading_sparkles: bool = False
     web_reading_hover: bool = False

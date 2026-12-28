@@ -21,6 +21,7 @@ from db import syllables, books, phrases, models, dto, pages, telegram, users
 from db import files as user_files
 from db import activity as activity_log
 from db import preferences as user_preferences
+from db import dictionaries as dictionary_repo
 from db import translations as sentence_cache
 from db import usage as usage_log
 from dialogue_typography import to_russian_dialogue
@@ -840,6 +841,36 @@ async def get_user_syllables_in_text_endpoint(
     )
 
 
+@app.get("/api/dictionary/lookup", response_model=dto.DictionaryLookupOut)
+async def dictionary_lookup(
+    word: str,
+    dictionary: Optional[str] = None,
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Ищет словарную статью в импортированном словаре."""
+    dictionaries = await dictionary_repo.list_dictionaries(db)
+    if dictionary is not None:
+        selected = next(
+            (item for item in dictionaries if item.slug == dictionary),
+            None,
+        )
+        if selected is None:
+            raise HTTPException(status_code=404, detail="Dictionary not found")
+    else:
+        prefs = await user_preferences.get_preferences(
+            db, current_user.user_id
+        )
+        selected = dictionary_repo.resolve_dictionary(
+            prefs.web_dictionary, dictionaries
+        )
+    if selected is None:
+        raise HTTPException(
+            status_code=404, detail="Dictionary is not selected"
+        )
+    return await dictionary_repo.lookup_word(db, selected, word)
+
+
 @app.get("/api/word_from_wooordhunt", response_model=dto.Syllable)
 async def word_from_wooordhunt(request: Request, word: str) -> dto.Syllable:
     lc_link = rf"https://wooordhunt.ru/word/{word}"
@@ -1567,6 +1598,10 @@ async def get_structure_settings(
 ):
     """Текущие настройки разбора для сайта и бота."""
     prefs = await user_preferences.get_preferences(db, current_user.user_id)
+    dictionaries = await dictionary_repo.list_dictionaries(db)
+    selected_dictionary = dictionary_repo.resolve_dictionary(
+        prefs.web_dictionary, dictionaries
+    )
     return dto.StructureSettingsOut(
         model=_resolve_structure_model(prefs.model),
         display=_resolve_structure_display(prefs.display),
@@ -1575,6 +1610,10 @@ async def get_structure_settings(
         web_display=_resolve_web_display(prefs.web_display),
         web_analysis=_resolve_web_analysis(prefs.web_analysis),
         web_chunks=prefs.web_chunks,
+        dictionary=selected_dictionary.slug if selected_dictionary else "",
+        dictionaries=[
+            dictionary_repo.dictionary_to_out(item) for item in dictionaries
+        ],
         web_click_select=prefs.web_click_select,
         web_reading_sparkles=prefs.web_reading_sparkles,
         web_reading_hover=prefs.web_reading_hover,
@@ -1648,6 +1687,10 @@ async def update_structure_settings(
         raise HTTPException(
             status_code=400, detail="Unknown morphology input mode"
         )
+    if payload.dictionary is not None and payload.dictionary != "":
+        dictionaries = await dictionary_repo.list_dictionaries(db)
+        if not any(item.slug == payload.dictionary for item in dictionaries):
+            raise HTTPException(status_code=400, detail="Unknown dictionary")
 
     current = await user_preferences.get_preferences(db, current_user.user_id)
     await user_preferences.save_preferences(
@@ -1679,6 +1722,11 @@ async def update_structure_settings(
             payload.web_chunks
             if payload.web_chunks is not None
             else current.web_chunks
+        ),
+        web_dictionary=(
+            payload.dictionary
+            if payload.dictionary is not None
+            else current.web_dictionary
         ),
         web_click_select=(
             payload.web_click_select
@@ -2261,12 +2309,21 @@ async def book_paragraph_structures(
 
     display = _resolve_web_display(prefs.web_display)
     analysis = _resolve_web_analysis(prefs.web_analysis)
+    dictionaries = await dictionary_repo.list_dictionaries(db)
+    selected_dictionary = dictionary_repo.resolve_dictionary(
+        prefs.web_dictionary, dictionaries
+    )
 
     return dto.BookStructuresOut(
         model=effective_model,
         display=display,
         analysis=analysis,
         chunks=prefs.web_chunks,
+        dictionary=(
+            dictionary_repo.dictionary_to_out(selected_dictionary)
+            if selected_dictionary
+            else None
+        ),
         click_select=prefs.web_click_select,
         reading_sparkles=prefs.web_reading_sparkles,
         reading_hover=prefs.web_reading_hover,

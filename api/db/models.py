@@ -5,6 +5,7 @@ from sqlalchemy import (
     Text,
     String,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     TIMESTAMP,
     BigInteger,
@@ -390,6 +391,9 @@ class UserPreference(Base):
     web_structure_chunks: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
     )
+    # Slug выбранного словаря для браузерного ридера ("" — не использовать,
+    # NULL — выбрать первый доступный словарь по умолчанию).
+    web_dictionary: Mapped[Optional[str]] = mapped_column(Text)
     web_click_select: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
     )
@@ -458,6 +462,120 @@ class UserPreference(Base):
         )
 
 
+class Dictionary(Base):
+    """Импортированный словарь (набор словарных статей)."""
+
+    __tablename__ = "dictionaries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    label: Mapped[str] = mapped_column(Text, nullable=False)
+    language: Mapped[Optional[str]] = mapped_column(Text)
+    target_language: Mapped[Optional[str]] = mapped_column(Text)
+    version: Mapped[Optional[str]] = mapped_column(Text)
+    format: Mapped[Optional[str]] = mapped_column(Text)
+    format_version: Mapped[Optional[str]] = mapped_column(Text)
+    source: Mapped[Optional[str]] = mapped_column(Text)
+    entry_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
+    )
+    meta: Mapped[Optional[dict]] = mapped_column(JSONB)
+    imported_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, server_default=func.now(), nullable=False
+    )
+
+    def __repr__(self):
+        return f"<Dictionary(id={self.id}, slug='{self.slug}')>"
+
+
+class DictionaryEntry(Base):
+    """Словарная статья (лемма + часть речи) из импортированного словаря."""
+
+    __tablename__ = "dictionary_entries"
+
+    dictionary_id: Mapped[int] = mapped_column(
+        ForeignKey("dictionaries.id", ondelete="CASCADE"), primary_key=True
+    )
+    entry_id: Mapped[int] = mapped_column("id", BigInteger, primary_key=True)
+    lemma: Mapped[str] = mapped_column(Text, nullable=False)
+    lemma_key: Mapped[str] = mapped_column(Text, nullable=False)
+    pos: Mapped[str] = mapped_column(Text, nullable=False)
+    freq_rank: Mapped[Optional[int]] = mapped_column(Integer)
+    ipa: Mapped[Optional[str]] = mapped_column(Text)
+    ipa_uk: Mapped[Optional[str]] = mapped_column(Text)
+    ipa_us: Mapped[Optional[str]] = mapped_column(Text)
+    sound_note: Mapped[Optional[str]] = mapped_column(Text)
+    example: Mapped[Optional[str]] = mapped_column(Text)
+    example_translation: Mapped[Optional[str]] = mapped_column(Text)
+    primary_sense: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
+    )
+    translation_source: Mapped[str] = mapped_column(Text, nullable=False)
+    enriched: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
+    )
+
+    __table_args__ = (
+        Index("ix_dictionary_entries_lookup", "dictionary_id", "lemma_key"),
+    )
+
+    def __repr__(self):
+        return (
+            f"<DictionaryEntry(dictionary_id={self.dictionary_id}, "
+            f"id={self.entry_id}, lemma='{self.lemma}', pos='{self.pos}')>"
+        )
+
+
+class DictionarySense(Base):
+    """Значение (перевод) словарной статьи."""
+
+    __tablename__ = "dictionary_senses"
+
+    dictionary_id: Mapped[int] = mapped_column(primary_key=True)
+    entry_id: Mapped[int] = mapped_column(
+        "entry_id", BigInteger, primary_key=True
+    )
+    ord: Mapped[int] = mapped_column(Integer, primary_key=True)
+    translation: Mapped[str] = mapped_column(Text, nullable=False)
+    translation_key: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["dictionary_id", "entry_id"],
+            ["dictionary_entries.dictionary_id", "dictionary_entries.id"],
+            ondelete="CASCADE",
+        ),
+        Index(
+            "ix_dictionary_senses_translation_key",
+            "dictionary_id",
+            "translation_key",
+        ),
+    )
+
+
+class DictionaryForm(Base):
+    """Словоформа, отсылающая к словарной статье (например, went -> go)."""
+
+    __tablename__ = "dictionary_forms"
+
+    dictionary_id: Mapped[int] = mapped_column(primary_key=True)
+    form_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    entry_id: Mapped[int] = mapped_column(
+        "entry_id", BigInteger, primary_key=True
+    )
+    form: Mapped[str] = mapped_column(Text, primary_key=True)
+    tags: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["dictionary_id", "entry_id"],
+            ["dictionary_entries.dictionary_id", "dictionary_entries.id"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_dictionary_forms_form_key", "dictionary_id", "form_key"),
+    )
+
+
 class UserIcon(Base):
     __tablename__ = "user_icons"
 
@@ -474,7 +592,9 @@ class UserUsageLog(Base):
 
     __tablename__ = "user_usage_log"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger, primary_key=True, autoincrement=True
+    )
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False
     )
@@ -483,8 +603,12 @@ class UserUsageLog(Base):
     provider: Mapped[Optional[str]] = mapped_column(Text)
     model: Mapped[Optional[str]] = mapped_column(Text)
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    input_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    output_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
     reasoning_tokens: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0
     )

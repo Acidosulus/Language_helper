@@ -2,7 +2,7 @@ import { h, mount, clear, fragment } from '../core/dom.js';
 import { apiFetch } from '../core/api.js';
 import { createSentenceStructure } from '../components/sentence-structure.js';
 import {
-  renderSentenceText, getStudyWordsForParagraph, renderExplanation, wrapWordsForGlow,
+  renderSentenceText, getStudyWordsForParagraph, getStudyWordsForText, renderExplanation, wrapWordsForGlow,
 } from './book-reader-utils.js';
 export async function renderBookReaderPage(root, params) {
   const idBook = params.id_book;
@@ -12,14 +12,14 @@ export async function renderBookReaderPage(root, params) {
     llmVisible: false, llmLoading: false, llmResult: null, llmElapsedMs: 0, llmError: null, llmStartTs: null,
     structureDisplay: 'off', structureAnalysis: 'off', structureChunks: false,
     clickSelect: false, readingSparkles: false, readingHover: false, clickUnderline: false, clickTts: false,
-    popupWordTts: false, studyWordsAfterParagraph: false, russianDialogues: false,
+    studyWordsAfterParagraph: false, russianDialogues: false,
     sparkleCount: 2, sparkleInterval: 5, sparkleDuration: 1.6, sparkleBrightness: 100,
     hoverDuration: 0.45, hoverBrightness: 100, underlinedId: null,
     contentWidth: (() => { const v = parseFloat(localStorage.getItem('readerContentWidth')); return Number.isFinite(v) ? v : 1200; })(),
     fontSize: (() => { const v = parseFloat(localStorage.getItem('readerFontSize')); return Number.isFinite(v) ? v : 1; })(),
     structures: {}, structuresLoading: false, popup: null,
     translations: {}, phraseTranslations: {}, phraseLoading: {},
-    syllables: {},
+    syllables: {}, dictionary: null, dictionaryLookups: {},
   };
 
   const container = h('div', { className: 'container mt-4', style: { maxWidth: '100%' } });
@@ -100,9 +100,9 @@ export async function renderBookReaderPage(root, params) {
       await audioEl.play();
       state.isPlaying = true; state.isPaused = false;
     } catch (e) {
-      console.error(e); state.playerVisible = false; alert('Не удалось выполнить озвучку предложения.');
+      console.error(e); state.playerVisible = false; alert('Не удалось выполнить озвучку.');
     } finally {
-      state.ttsLoading = false; renderPlayer(); renderPage();
+      state.ttsLoading = false; renderPlayer(); renderPage(); renderPopup();
     }
   }
 
@@ -160,9 +160,10 @@ export async function renderBookReaderPage(root, params) {
         else if (typeof data.reading_effects === 'boolean') state.readingHover = data.reading_effects;
         if (typeof data.click_underline === 'boolean') state.clickUnderline = data.click_underline;
         if (typeof data.click_tts === 'boolean') state.clickTts = data.click_tts;
-        if (typeof data.popup_word_tts === 'boolean') state.popupWordTts = data.popup_word_tts;
+
         if (typeof data.study_words_after_paragraph === 'boolean') state.studyWordsAfterParagraph = data.study_words_after_paragraph;
         if (typeof data.russian_dialogues === 'boolean') state.russianDialogues = data.russian_dialogues;
+        if ('dictionary' in data) state.dictionary = data.dictionary || null;
         if (typeof data.sparkle_count === 'number') state.sparkleCount = data.sparkle_count;
         if (typeof data.sparkle_interval === 'number') state.sparkleInterval = data.sparkle_interval;
         if (typeof data.sparkle_duration === 'number') state.sparkleDuration = data.sparkle_duration;
@@ -368,7 +369,39 @@ export async function renderBookReaderPage(root, params) {
     }
   }
 
-  function closePopup() { state.popup = null; renderPopup(); }
+  function closePopup() {
+    const current = state.popup;
+    if (current && current.type === 'dictionary' && current.returnPopup) {
+      state.popup = current.returnPopup;
+    } else {
+      state.popup = null;
+    }
+    renderPopup();
+  }
+
+  function renderStudyWordsBlock(words) {
+    if (!words || !words.length) return null;
+    return h('div', { className: 'study-words-after-paragraph' },
+      h('div', { className: 'study-words-after-list' },
+        words.map((word) => {
+          const primary = firstTranslationLine(word.translations);
+          const canOpen = word.syllable_id != null;
+          const wordEl = canOpen
+            ? h('a', {
+                href: `/syllables/${encodeURIComponent(word.syllable_id)}`,
+                className: 'study-word-link',
+                onclick: (event) => { event.preventDefault(); openSyllablePopup(word); },
+              }, word.word)
+            : h('strong', null, word.word);
+          return h('span', { className: 'study-words-after-item' },
+            wordEl,
+            word.transcription ? h('span', { className: 'study-word-transcription' }, ` [${word.transcription}]`) : null,
+            primary ? h('span', { className: 'study-word-translation' }, ` — ${primary}`) : null,
+          );
+        }),
+      ),
+    );
+  }
 
   const firstTranslationLine = (translations) => {
     const text = String(translations || '').trim();
@@ -453,10 +486,144 @@ export async function renderBookReaderPage(root, params) {
     );
   }
 
+  const DICTIONARY_POS_LABELS = {
+    noun: 'сущ.', verb: 'глаг.', adj: 'прил.', adv: 'нареч.', pron: 'мест.',
+    prep: 'предлог', det: 'определитель', num: 'числит.', conj: 'союз', intj: 'межд.', other: 'проч.',
+  };
+
+  function extractWordToken(raw) {
+    let value = String(raw || '').trim().replace(/[’‘`]/g, "'");
+    value = value.replace(/^[^A-Za-z0-9'-]+|[^A-Za-z0-9'-]+$/g, '');
+    value = value.replace(/^['-]+|['-]+$/g, '');
+    return value;
+  }
+
+  async function openDictionaryPopup(rawWord) {
+    const word = extractWordToken(rawWord);
+    const dictionary = state.dictionary;
+    if (!word || !dictionary) return;
+    const lookupKey = `${dictionary.slug}:${word.toLowerCase()}`;
+    const cached = state.dictionaryLookups[lookupKey];
+    const returnPopup = state.popup && state.popup.type === 'translation' ? state.popup : null;
+    state.popup = {
+      type: 'dictionary', word, dictionary, lookupKey, returnPopup,
+      loading: !cached, data: cached || null, error: null,
+    };
+    renderPopup();
+    if (cached) return;
+    try {
+      const res = await apiFetch(`/dictionary/lookup?word=${encodeURIComponent(word)}&dictionary=${encodeURIComponent(dictionary.slug)}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      state.dictionaryLookups = { ...state.dictionaryLookups, [lookupKey]: data };
+      if (state.popup && state.popup.type === 'dictionary' && state.popup.lookupKey === lookupKey) {
+        state.popup = { ...state.popup, loading: false, data, error: null };
+      }
+    } catch (e) {
+      console.error('dictionary lookup failed', e);
+      if (state.popup && state.popup.type === 'dictionary' && state.popup.lookupKey === lookupKey) {
+        state.popup = { ...state.popup, loading: false, error: 'Не удалось загрузить словарную статью.' };
+      }
+    }
+    renderPopup();
+  }
+
+  function renderDictionaryEntry(entry) {
+    const senses = Array.isArray(entry.senses) ? entry.senses : [];
+    const posLabel = DICTIONARY_POS_LABELS[entry.pos] || entry.pos || '';
+    const mainIpa = entry.ipa || entry.ipa_uk || entry.ipa_us || '';
+    const ipaVariants = [];
+    if (entry.ipa_uk && entry.ipa_uk !== mainIpa) ipaVariants.push(`BrE ${entry.ipa_uk}`);
+    if (entry.ipa_us && entry.ipa_us !== mainIpa) ipaVariants.push(`AmE ${entry.ipa_us}`);
+    return h('section', { className: 'dictionary-entry' },
+      h('div', { className: 'dictionary-entry-head' },
+        h('strong', { className: 'dictionary-word' }, entry.lemma || ''),
+        posLabel ? h('span', { className: 'dictionary-pos' }, posLabel) : null,
+        entry.freq_rank != null ? h('span', { className: 'dictionary-meta-chip', title: 'Частотный рейтинг' }, `#${entry.freq_rank}`) : null,
+        entry.primary_sense ? h('span', { className: 'dictionary-meta-chip' }, 'основное значение') : null,
+      ),
+      mainIpa
+        ? h('div', { className: 'dictionary-ipa' },
+            mainIpa,
+            ipaVariants.length ? h('span', { className: 'dictionary-ipa-variants' }, ` · ${ipaVariants.join(' · ')}`) : null,
+          )
+        : null,
+      senses.length
+        ? h('ol', { className: 'dictionary-senses' }, senses.map((sense) => h('li', null, sense.translation)))
+        : null,
+      entry.sound_note
+        ? h('div', { className: 'dictionary-note' },
+            h('span', { className: 'dictionary-note-label' }, 'Произношение: '), entry.sound_note,
+          )
+        : null,
+      entry.example
+        ? h('div', { className: 'dictionary-example' },
+            h('div', { className: 'dictionary-note-label' }, 'Пример'),
+            h('p', { className: 'mb-1' }, entry.example),
+            entry.example_translation ? h('p', { className: 'mb-1 dictionary-example-translation' }, entry.example_translation) : null,
+          )
+        : null,
+    );
+  }
+
+  function renderDictionaryPopup(popup) {
+    const data = popup.data || {};
+    const entries = Array.isArray(data.entries) ? data.entries : [];
+    const dictionary = data.dictionary || popup.dictionary || {};
+    const requestedWord = data.word || popup.word || '';
+    const primaryEntry = entries[0] || null;
+    const titleWord = primaryEntry?.lemma || requestedWord;
+    const ttsText = primaryEntry?.lemma || requestedWord;
+    const matchedForms = Array.isArray(data.matched_forms) ? data.matched_forms : [];
+    const body = popup.loading
+      ? h('div', { className: 'reader-modal-empty' }, 'Загружаем…')
+      : popup.error
+        ? h('div', { className: 'alert alert-danger py-1 mb-0' }, popup.error)
+        : entries.length
+          ? fragment(
+              matchedForms.length
+                ? h('div', { className: 'dictionary-forms' },
+                    'Форма слова: ',
+                    matchedForms.map((form) => `${form.form}${form.tags ? ` (${form.tags})` : ''}`).join('; '),
+                  )
+                : null,
+              entries.map((entry) => renderDictionaryEntry(entry)),
+            )
+          : h('div', { className: 'reader-modal-empty' }, `В словаре нет статьи для «${requestedWord}».`);
+
+    mount(popupHost,
+      h('div', { className: 'reader-modal-backdrop', onclick: closePopup },
+        h('div', {
+          className: 'reader-modal reader-modal-dictionary',
+          style: { fontSize: `${state.fontSize}rem` },
+          onclick: (event) => { event.stopPropagation(); closePopup(); },
+        },
+          h('div', { className: 'reader-modal-head' },
+            h('strong', null, titleWord || 'Слово'),
+            h('div', { className: 'reader-modal-actions' },
+              h('button', {
+                type: 'button', className: 'btn btn-sm btn-outline-light',
+                disabled: state.ttsLoading, title: 'Озвучить слово', 'aria-label': 'Озвучить слово',
+                onclick: (event) => { event.stopPropagation(); if (!state.ttsLoading) playSentenceTTS(ttsText); },
+              }, state.ttsLoading ? '…' : '🔊 Озвучить'),
+              h('button', {
+                type: 'button', className: 'btn btn-sm btn-outline-light reader-modal-close', 'aria-label': 'Закрыть',
+                onclick: (event) => { event.stopPropagation(); closePopup(); },
+              }, '✖'),
+            ),
+          ),
+          dictionary.label ? h('div', { className: 'dictionary-source' }, dictionary.label) : null,
+          body,
+        ),
+      ),
+    );
+  }
+
   function renderPopup() {
     const popup = state.popup;
     if (!popup) { mount(popupHost); return; }
     if (popup.type === 'syllable') { renderSyllablePopup(popup); return; }
+    if (popup.type === 'dictionary') { renderDictionaryPopup(popup); return; }
     const popupStructure = state.structures[popup.sentenceId] || popup.structure || null;
     const popupDecorate = Boolean(popupStructure) && (state.structureDisplay !== 'off' || state.structureChunks);
     const popupPhraseMap = state.phraseTranslations[popup.sentenceId];
@@ -471,11 +638,13 @@ export async function renderBookReaderPage(root, params) {
     } : popupStructure;
 
     const handlePopupWordClick = (e) => {
-      if (!state.popupWordTts || !state.popup) return;
+      if (!state.popup || state.popup.type !== 'translation') return;
       const wordEl = e.target && e.target.closest ? e.target.closest('.reading-word, .study-word') : null;
       if (!wordEl) return;
+      const word = extractWordToken(wordEl.textContent);
+      if (!word || !state.dictionary) return;
       e.stopPropagation();
-      if (!state.ttsLoading) playSentenceTTS(state.popup.text);
+      openDictionaryPopup(word);
     };
 
     const structureHost = h('div', { className: 'reader-modal-structure', onclick: handlePopupWordClick },
@@ -491,6 +660,7 @@ export async function renderBookReaderPage(root, params) {
             : createSentenceStructure({ structure: popupAnalysisStructure, display: state.structureAnalysis, chunks: state.structureChunks, view: 'analysis' }),
         )
       : null;
+    const studyWordsHost = renderStudyWordsBlock(getStudyWordsForText(popup.text, state.studyMap));
 
     mount(popupHost,
       h('div', { className: 'reader-modal-backdrop', onclick: closePopup },
@@ -500,7 +670,7 @@ export async function renderBookReaderPage(root, params) {
             h('div', { className: 'reader-modal-actions' },
               h('button', {
                 type: 'button', className: 'btn btn-sm btn-outline-light reader-modal-close', disabled: state.ttsLoading,
-                title: 'Озвучить предложение', 'aria-label': 'Озвучить', style: state.popupWordTts ? { display: 'none' } : undefined,
+                title: 'Озвучить предложение', 'aria-label': 'Озвучить',
                 onclick: (event) => { event.stopPropagation(); playSentenceTTS(popup.text); },
               }, state.ttsLoading ? '…' : '🔊'),
               h('button', {
@@ -520,6 +690,7 @@ export async function renderBookReaderPage(root, params) {
             : popup.error
               ? h('div', { className: 'alert alert-danger py-1 mb-0' }, popup.error)
               : h('p', { className: 'reader-modal-translation' }, popup.translation || '—'),
+          studyWordsHost,
           analysisHost,
         ),
       ),
@@ -710,29 +881,8 @@ export async function renderBookReaderPage(root, params) {
       ));
 
       if (state.studyWordsAfterParagraph) {
-        const words = getStudyWordsForParagraph(p, state.studyMap);
-        if (words.length > 0) {
-          readingArea.appendChild(h('div', { className: 'study-words-after-paragraph' },
-            h('div', { className: 'study-words-after-list' },
-              words.map((word) => {
-                const primary = firstTranslationLine(word.translations);
-                const canOpen = word.syllable_id != null;
-                const wordEl = canOpen
-                  ? h('a', {
-                      href: `/syllables/${encodeURIComponent(word.syllable_id)}`,
-                      className: 'study-word-link',
-                      onclick: (event) => { event.preventDefault(); openSyllablePopup(word); },
-                    }, word.word)
-                  : h('strong', null, word.word);
-                return h('span', { className: 'study-words-after-item' },
-                  wordEl,
-                  word.transcription ? h('span', { className: 'study-word-transcription' }, ` [${word.transcription}]`) : null,
-                  primary ? h('span', { className: 'study-word-translation' }, ` — ${primary}`) : null,
-                );
-              }),
-            ),
-          ));
-        }
+        const block = renderStudyWordsBlock(getStudyWordsForParagraph(p, state.studyMap));
+        if (block) readingArea.appendChild(block);
       }
     });
 

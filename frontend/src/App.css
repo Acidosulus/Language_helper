@@ -1559,6 +1559,10 @@ a:hover {
   line-height: 1.5;
 }
 
+.reader-modal .study-words-after-paragraph {
+  margin: 0.75rem 0 0;
+}
+
 .reader-modal-structure {
   margin-bottom: 0.75rem;
 }

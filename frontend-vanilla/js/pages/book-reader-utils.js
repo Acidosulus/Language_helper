@@ -49,11 +49,9 @@ export function renderSentenceText(text, studyMap, opts = {}) {
   return out;
 }
 
-export function getStudyWordsForParagraph(paragraph, studyMap) {
-  if (!paragraph || !studyMap) return [];
-  const text = (paragraph.sentences || []).map((s) => s.sentence || '').join(' ');
-  if (!text.trim()) return [];
-  const tokens = text.toLowerCase().match(/[\p{L}\p{N}_'-]+/gu) || [];
+export function getStudyWordsForText(text, studyMap) {
+  if (!text || !studyMap) return [];
+  const tokens = String(text).toLowerCase().match(/[\p{L}\p{N}_'-]+/gu) || [];
   const seen = new Set();
   const found = [];
   tokens.forEach((token) => {
@@ -62,6 +60,12 @@ export function getStudyWordsForParagraph(paragraph, studyMap) {
     if (info) { seen.add(token); found.push(info); }
   });
   return found;
+}
+
+export function getStudyWordsForParagraph(paragraph, studyMap) {
+  if (!paragraph || !studyMap) return [];
+  const text = (paragraph.sentences || []).map((s) => s.sentence || '').join(' ');
+  return getStudyWordsForText(text, studyMap);
 }
 
 export function coloredSegments(value) {

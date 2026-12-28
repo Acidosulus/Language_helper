@@ -15,7 +15,7 @@ export function renderAccountSettingsPage(root) {
     link: null, loading: true, error: '', code: null, codeLoading: false, unlinking: false, copied: false,
     structureSettings: null, tab: 'settings', structureModel: '', translationModel: 'deepseek',
     telegramDisplay: 'emoji', telegramAnalysis: 'off', telegramChunks: false,
-    webDisplay: 'off', webAnalysis: 'off', webChunks: false, webClickSelect: false,
+    webDisplay: 'off', webAnalysis: 'off', webChunks: false, dictionary: '', webClickSelect: false,
     webReadingSparkles: false, webReadingHover: false, webClickUnderline: false, webClickTts: false,
     webPopupWordTts: false, webStudyWordsAfterParagraph: false, webRussianDialogues: false,
     morphologyInputMode: 'boundary',
@@ -41,6 +41,7 @@ export function renderAccountSettingsPage(root) {
     state.webDisplay = data.web_display || 'off';
     state.webAnalysis = data.web_analysis || 'off';
     state.webChunks = !!data.web_chunks;
+    state.dictionary = data.dictionary || '';
     state.webClickSelect = !!data.web_click_select;
     state.webReadingSparkles = !!data.web_reading_sparkles;
     state.webReadingHover = !!data.web_reading_hover;
@@ -127,6 +128,7 @@ export function renderAccountSettingsPage(root) {
           web_display: state.webDisplay,
           web_analysis: state.webAnalysis,
           web_chunks: state.webChunks,
+          dictionary: state.dictionary,
           web_click_select: state.webClickSelect,
           web_reading_sparkles: state.webReadingSparkles,
           web_reading_hover: state.webReadingHover,
