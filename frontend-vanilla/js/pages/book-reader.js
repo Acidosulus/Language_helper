@@ -543,6 +543,21 @@ export async function renderBookReaderPage(root, params) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
       state.dictionarySaved = { ...state.dictionarySaved, [lookupKey]: true };
+      if (data && data.syllable_id != null) {
+        const info = {
+          syllable_id: data.syllable_id,
+          word: data.word,
+          transcription: data.transcription,
+          translations: data.translations,
+        };
+        const keys = new Set(
+          [data.word, popup.word].filter(Boolean).map((value) => String(value).toLowerCase()),
+        );
+        const studyMap = { ...state.studyMap };
+        keys.forEach((key) => { studyMap[key] = info; });
+        state.studyMap = studyMap;
+        renderPage();
+      }
     } catch (e) {
       console.error('add syllable failed', e);
       state.dictionaryErrors = {

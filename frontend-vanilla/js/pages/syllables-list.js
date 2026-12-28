@@ -1,10 +1,10 @@
 import { h, mount } from '../core/dom.js';
 import { apiFetch } from '../core/api.js';
 
-const limit = 10;
+const limit = 20;
 
 export async function renderSyllablesListPage(root) {
-  const state = { syllables: [], loading: true, page: 1, totalPages: 1, wordPart: '', isSearching: false, readyStatus: 0 };
+  const state = { syllables: [], loading: true, page: 1, totalPages: 1, totalCount: 0, wordPart: '', isSearching: false, readyStatus: 0 };
   const host = h('div', { className: 'container mt-4' });
   root.appendChild(host);
 
@@ -20,7 +20,9 @@ export async function renderSyllablesListPage(root) {
       const resp = await apiFetch(url);
       const data = await resp.json();
       state.syllables = Array.isArray(data) ? data : (data || []);
-      state.totalPages = Math.ceil(100 / limit);
+      const total = Number(resp.headers.get('X-Total-Count'));
+      state.totalCount = Number.isFinite(total) ? total : state.syllables.length;
+      state.totalPages = Math.max(1, Math.ceil(state.totalCount / limit));
     } catch (error) {
       console.error('Error fetching syllables:', error);
     } finally {
@@ -72,17 +74,12 @@ export async function renderSyllablesListPage(root) {
 
   function renderPagination() {
     if (state.totalPages <= 1) return null;
-    const pages = [];
-    for (let p = 1; p <= state.totalPages; p += 1) pages.push(p);
-    const go = (p) => { if (p < 1 || p > state.totalPages) return; state.page = p; fetchSyllables(); };
-    return h('nav', null, h('ul', { className: 'pagination justify-content-center' },
-      h('li', { className: `page-item ${state.page === 1 ? 'disabled' : ''}` },
-        h('button', { className: 'page-link', disabled: state.page === 1, onclick: () => go(state.page - 1) }, 'Previous')),
-      pages.map((p) => h('li', { className: `page-item ${state.page === p ? 'active' : ''}` },
-        h('button', { className: 'page-link', onclick: () => go(p) }, String(p)))),
-      h('li', { className: `page-item ${state.page === state.totalPages ? 'disabled' : ''}` },
-        h('button', { className: 'page-link', disabled: state.page === state.totalPages, onclick: () => go(state.page + 1) }, 'Next')),
-    ));
+    const go = (p) => { if (p < 1 || p > state.totalPages) return; state.page = p; fetchSyllables(p); };
+    return h('nav', { className: 'd-flex justify-content-center align-items-center gap-2 mt-3' },
+      h('button', { type: 'button', className: 'btn btn-sm btn-outline-primary', disabled: state.page === 1, onclick: () => go(state.page - 1) }, '← Назад'),
+      h('span', { className: 'text-muted' }, `Страница ${state.page} из ${state.totalPages} · всего: ${state.totalCount}`),
+      h('button', { type: 'button', className: 'btn btn-sm btn-outline-primary', disabled: state.page === state.totalPages, onclick: () => go(state.page + 1) }, 'Вперёд →'),
+    );
   }
 
   function render() {

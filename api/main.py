@@ -410,6 +410,7 @@ async def get_next_syllable(
 @app.get("/api/syllables/search", response_model=list[dto.Syllable])
 async def get_syllables_by_word_part_endpoint(
     request: Request,
+    response: Response,
     ready: Literal["0", "1"] = "0",
     word_part: str = "",
     offset: int = 0,
@@ -427,6 +428,13 @@ async def get_syllables_by_word_part_endpoint(
     if not username:
         raise HTTPException(status_code=401, detail="Требуется авторизация")
 
+    total = await syllables.count_syllables_by_word_part(
+        db=db,
+        user_name=username,
+        ready=int(ready),
+        word_part=word_part,
+    )
+    response.headers["X-Total-Count"] = str(total)
     return await syllables.get_syllables_by_word_part(
         db=db,
         user_name=username,

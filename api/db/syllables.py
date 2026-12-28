@@ -195,6 +195,25 @@ async def get_syllables_by_word_part(
     return result.scalars().all()
 
 
+async def count_syllables_by_word_part(
+    db: AsyncSession,
+    user_name: str,
+    ready: int,
+    word_part: str = "",
+) -> int:
+    """Возвращает общее количество слов на изучении для пагинации."""
+    query = (
+        select(func.count(models.Syllable.syllable_id))
+        .join(models.User)
+        .where(models.Syllable.ready == ready)
+        .where(models.User.name == user_name)
+    )
+    if word_part:
+        query = query.where(models.Syllable.word.contains(word_part))
+    result = await db.execute(query)
+    return int(result.scalar_one() or 0)
+
+
 async def get_syllables_count_repeated_today(
     db: AsyncSession, username: str
 ) -> int:
